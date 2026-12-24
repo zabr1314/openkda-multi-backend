@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Literal, Protocol, Sequence, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 VendorKind = Literal["amd_rocm", "metax_maca", "ascend_npu", "nvidia_cuda", "cpu"]
 

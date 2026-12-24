@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 import subprocess
-from typing import Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from .base import (
     ClockControlResult,
@@ -49,7 +49,7 @@ def parse_mx_smi(raw: str) -> list[DeviceInfo]:
                 total_memory_mb=total_mb,
                 used_memory_mb=used_mb,
                 utilization_pct=int(util_s),
-                compute_units=104 if "C550" in name else 104,
+                compute_units=104,
                 shared_memory_bytes=65536,  # Hardware-verified on C550: 65,536 bytes/AP
                 l2_cache_bytes=8 * 1024 * 1024,  # Hardware-verified on C550: 8 MB L2
                 unified_memory=False,
@@ -92,8 +92,11 @@ class MetaXMACABackend:
         if raw_vis:
             allowed = {tok.strip() for tok in raw_vis.split(",") if tok.strip()}
             filtered = [d for d in devices if str(d.index) in allowed or d.uuid in allowed]
-            if filtered:
-                devices = filtered
+            if not filtered:
+                raise RuntimeError(
+                    f"CUDA_VISIBLE_DEVICES={raw_vis!r} matched 0 MetaX MACA GPUs"
+                )
+            devices = filtered
         return min(devices, key=lambda d: (d.used_memory_mb, d.utilization_pct, d.index))
 
     def l2_flush_bytes(self, device: DeviceInfo) -> int:
@@ -142,7 +145,7 @@ class MetaXMACABackend:
                     "avoid num_warps=8 on D=128 tl.dot on Triton 3.6 MACA builds."
                 ),
                 extra_hints=(
-                    "Verified on MetaX C550 64GB: GQA-packed extend_attention achieved 13.84x vs generic (20.22x geomean).",
+                    "Verified on MetaX C550 64GB: GQA-packed extend_attention achieved 13.84x vs generic (20.22x official geomean vs Torch ref).",
                     "Prefer coalesced [BLOCK_N, BLOCK_D] K loads + tl.trans(k) over strided [BLOCK_D, BLOCK_N] loads.",
                 ),
             ),

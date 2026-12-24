@@ -1,26 +1,55 @@
 # OpenKDA: Open Multi-Backend Kernel Design Agent
 
 > **ModelScope AI Hackathon Tour 2027 · Track 1.1 (`面向 AMD 的开源多后端 Kernel Design Agent (OpenKDA)`)**  
-> Extending [`NVlabs/kda`](https://github.com/NVlabs/kda) from NVIDIA-only CUDA (`nvidia-smi` / `pynvml` / `nvcc` / `ncu`) into a clean, hardware-agnostic **Multi-Backend Kernel Design Agent** with anti-reward-hacking hardware-in-the-loop verification.
+> Extending [`NVlabs/kda`](https://github.com/NVlabs/kda) from NVIDIA-only CUDA (`nvidia-smi` / `pynvml` / `nvcc` / `ncu`) into a zero-`pynvml`, 4-architecture **Autonomous Multi-Backend Kernel Design Agent** with Stage 0 AST anti-cheat gating, child-subprocess isolated verification, hardware-skill injection, and paired ABBA cold-cache benchmarking.
 
-## Target Hardware Backends
-- **AMD Strix Halo (`gfx1151`, RDNA 3.5, Unified LPDDR5X)** — primary Track 1.1 target (unified-memory-safe cache flush, `amd-smi` / `rocm-smi` / `rocprofv3`, `triton_rocm` / `hip` / `tilelang_amd`)
-- **AMD Radeon AI PRO R9700 (`gfx1201`, RDNA 4, 64 MB Infinity Cache)** — advanced validation target (`128 MB` cold-cache flush, Wave32/WMMA scheduling)
-- **AMD Instinct MI300X (`gfx942`, CDNA 3, 192 GB HBM3)** — datacenter ROCm validation bridge
-- **MetaX 曦云 C550 (`maca_80`, 64 GB HBM, 104 APs, 64 KB SRAM/AP)** — **already hardware-in-the-loop validated end-to-end!**
+## Supported Hardware Backends (Zero `pynvml` Dependency)
+- **AMD ROCm (`AMDROCmBackend`)**:
+  - **AMD Strix Halo (`gfx1151`, RDNA 3.5, Unified LPDDR5X)** — unified-memory-safe `48 MB` flush cap, `amd-smi` / `rocm-smi` / `rocprofv3`, `triton_rocm` / `hip` / `tilelang_amd`
+  - **AMD Radeon AI PRO R9700 (`gfx1201`, RDNA 4, 64 MB Infinity Cache)** — `128 MB` cold-cache flush, Wave32/WMMA scheduling
+  - **AMD Instinct MI300X (`gfx942`, CDNA 3, 192 GB HBM3, 256 MB MALL)** — `512 MB` cold-MALL flush, Wave64 (`num_warps <= 16`), 8-XCD grid locality
+- **MetaX MACA (`MetaXMACABackend`)** — 曦云 C550 (`maca_80`, 64 GB HBM, 104 APs, 64 KB SRAM/AP, Wave64, `mx-smi` / `mcpti`) — **already hardware-in-the-loop validated end-to-end!**
+- **Huawei Ascend NPU (`AscendNPUBackend`)** — Ascend 910B / 910C / 950 (`npu-smi`, `msprof`, 192 KB UB, `triton_ascend` / `tilelang_ascend`)
+- **NVIDIA CUDA (`NVIDIACUDABackend`)** — Hopper / Blackwell / Ampere via pure CLI `nvidia-smi` + `ncu` (zero `pynvml` requirement)
+
+---
+
+## Architecture: 4-Layer Anti-Cheat Autonomous Kernel Loop
+
+```text
+  HardwareBackend (AMD ROCm / MetaX MACA / Ascend NPU / NVIDIA CUDA)
+        │  detect_backend() + device_lock() + l2_flush_bytes() + skills/*/SKILL.md
+        ▼
+  EvolutionaryKernelAgent (src/openkda/agent/)
+        │  OpenAI-compatible LLM (ModelScope / vLLM / SGLang / OpenAI) or ScriptedProposer
+        ▼
+  Stage 0 Static Gate (src/openkda/judge/static_gate.py)
+        │  AST check BEFORE execution: blocks SDPA/torch.ops/flashinfer/flag_gems/subprocess/eval/prepare()
+        │  and requires @triton.jit / @triton.autotune under `pure_triton` policy
+        ▼
+  Isolated Child-Subprocess Judge (src/openkda/judge/subprocess_judge.py + _worker.py)
+        │  Sanitized env (strips API keys/tokens), start_new_session + SIGKILL process-group timeout
+        │  Multi-seed (0, 1337, 2027) + read-only input mutation guard + input-alias guard
+        │  + cross-call cached-storage reuse guard + max_rel_l2 degeneracy guard
+        │  + Cold-L2 Paired ABBA (B1-C1-C2-B2) with 10% thermal-drift clamp + flock SHA-256 JSONL ledger
+        ▼
+  best_kernel.py + trajectory.jsonl + `openkda report --format md`
+```
 
 ---
 
 ## Real-Silicon Hardware-in-the-Loop Evidence (MetaX C550 64 GB)
 
-Before AMD Strix Halo / R9700 event hardware is provisioned, the full `OpenKDA` backend abstraction (`MetaXMACABackend`, zero `pynvml`/`nvidia-smi`) + anti-cheat isolated judge (`run_abba_judge`, 32 MB cold-L2 flush, read-only input mutation guard, SHA-256 provenance, paired ABBA timing) has been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`).
+Before AMD Strix Halo / R9700 event hardware is provisioned, `OpenKDA`'s hardware-agnostic backend layer and anti-cheat cold-L2 ABBA judge have already been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`), producing three open upstream PRs with tamper-evident ledger proof in [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl):
 
-Two upstream SGLang Triton attention PRs produced through this loop are already open on `flagos-ai/FlagGems-sglang`, with tamper-evident real-silicon proof in [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl):
-
-| Operator | Upstream PR | Shapes Passed | Cold-L2 ABBA vs Generic (Geomean / Max) | Official Comprehensive Geomean vs Torch Ref |
+| Operator / Scope | Upstream PR | Shapes / Tests Passed | Cold-L2 ABBA Ledger (vs Generic / vs Ref) | Official Warm-Cache Suite vs Torch Ref |
 | :--- | :--- | :---: | :---: | :---: |
-| `extend_attention` (`bf16`) | [`flagos-ai/FlagGems-sglang#514`](https://github.com/flagos-ai/FlagGems-sglang/pull/514) | 7/7 (+14 edge) | **6.48x** all / **13.35x** max (`B=8, N=2048`) | **20.22x** (7 shapes; beats MTT S5000 19.58x) |
-| `context_attention` (`fp32`) | [`flagos-ai/FlagGems-sglang#515`](https://github.com/flagos-ai/FlagGems-sglang/pull/515) | 10/10 (+16 edge) | **2.37x** all / **4.41x** max (`B=64, S=2048`) | **5.37x** core 6 (was 1.59x) / **9.45x** all 10 |
+| `extend_attention` (`bf16`) | [`flagos-ai/FlagGems-sglang#514`](https://github.com/flagos-ai/FlagGems-sglang/pull/514) | 7/7 (+14 edge) | **6.48x** vs generic (**13.35x** max) / **13.27x** vs ref | **20.22x** (7 shapes; beats MTT S5000 19.58x) |
+| `context_attention` (`fp32`) | [`flagos-ai/FlagGems-sglang#515`](https://github.com/flagos-ai/FlagGems-sglang/pull/515) | 10/10 (+16 edge) | **2.37x** vs generic (**4.41x** max) / **5.64x** vs ref | **5.37x** core 6 (was 1.59x) / **9.45x** all 10 |
+| Full MetaX MACA backend (KDA + GDN + Wave64) | [`fla-org/flash-linear-attention#2311`](https://github.com/fla-org/flash-linear-attention/pull/2311) | 25 files, KDA fwd+bwd + GDN + L2Norm | `chunk_kda`: **55.10x** vs PyTorch ref (`3.63 ms` on `4×2048×16×128 bf16`) | Also fixes 3 shared Wave64/64KB-LDS bugs benefiting AMD MI300X |
+
+> Note: `openkda report --ledger evidence/metax_c550_ledger.jsonl --format md` prints the 32 MB cold-L2 ABBA ledger values (`6.48x / 13.27x` and `2.37x / 5.64x`). Official FlagGems comprehensive benchmarks run warm-cache without L2 flushing (`20.22x` and `9.45x`).
+> Platform support: Linux & macOS (POSIX `fcntl.flock` and `os.killpg` process-group isolation).
 
 ---
 
@@ -30,47 +59,95 @@ Two upstream SGLang Triton attention PRs produced through this loop are already 
 openkda-multi-backend/
 ├── src/openkda/
 │   ├── backends/
-│   │   ├── base.py          # HardwareBackend protocol, DeviceInfo, LanguageProfile, ProfilerPlan
-│   │   ├── amd_rocm.py      # AMDROCmBackend (gfx1151 / gfx1201 / gfx942, amd-smi/rocm-smi, rocprofv3)
-│   │   ├── metax_maca.py    # MetaXMACABackend (mx-smi, 64KB SRAM & 8MB L2 rules)
-│   │   └── registry.py      # Zero-pynvml automatic backend detection
-│   └── judge/
-│       └── isolated_judge.py # Anti-cheat mutation/NaN guard, SHA-256 provenance, cold-L2 ABBA JSONL ledger
+│   │   ├── base.py             # HardwareBackend protocol, DeviceInfo, LanguageProfile, ProfilerPlan
+│   │   ├── amd_rocm.py         # AMDROCmBackend (gfx1151 / gfx1201 / gfx942, amd-smi/rocm-smi, rocprofv3)
+│   │   ├── metax_maca.py       # MetaXMACABackend (mx-smi, 64KB SRAM & 8MB L2 rules)
+│   │   ├── ascend_npu.py       # AscendNPUBackend (npu-smi, msprof, 192KB UB)
+│   │   ├── nvidia_cuda.py      # NVIDIACUDABackend (CLI nvidia-smi & ncu, zero pynvml)
+│   │   ├── locks.py            # Cross-process POSIX flock accelerator lease
+│   │   └── registry.py         # Zero-pynvml deterministic multi-vendor detection
+│   ├── judge/
+│   │   ├── static_gate.py      # Stage 0 AST static anti-cheat gate (blocks shortcuts & fake decorators)
+│   │   ├── isolated_judge.py   # Accuracy, rel-L2, mutation/alias/storage-reuse guards, ABBA drift guard, flock JSONL
+│   │   ├── subprocess_judge.py # Parent-side sanitized child-subprocess runner with process-group SIGKILL timeout
+│   │   └── _worker.py          # Disposable child evaluation worker (`python -m openkda.judge._worker`)
+│   ├── agent/
+│   │   ├── llm_client.py       # Zero-dep stdlib OpenAI-compatible HTTP proposer + ScriptedProposer
+│   │   └── evolver.py          # Autonomous multi-generation evolutionary kernel search agent
+│   ├── skills.py               # Hardware-aware SKILL.md discovery & prompt auto-injector
+│   └── cli.py                  # `openkda detect | judge | evolve | report`
 ├── skills/
 │   ├── amd-strix-halo-gfx1151/SKILL.md
 │   ├── amd-r9700-gfx1201/SKILL.md
-│   └── metax-c550-maca/SKILL.md      # Hardware-validated C550 roofline & Triton 3.6 compiler laws
+│   ├── amd-mi300x-gfx942/SKILL.md
+│   ├── rocm-profiling/SKILL.md
+│   └── metax-c550-maca/SKILL.md
 ├── examples/
-│   └── run_metax_c550_judge.py       # Live C550 OpenKDA judge driver
+│   ├── tasks/
+│   │   ├── kda_l2norm_spec.py  # Real-upstream baseline task spec (`fla` or `F.normalize`, zero strawmen)
+│   │   └── kda_l2norm_seed.py  # Pure-Triton seed kernel
+│   ├── run_metax_c550_judge.py # Live C550 OpenKDA judge driver
+│   └── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
 ├── evidence/
-│   └── metax_c550_ledger.jsonl       # Tamper-evident real-silicon C550 verification ledger
-└── tests/
-    └── test_openkda.py               # 6/6 unit & anti-cheat tests (verified on Mac + MetaX C550)
+│   └── metax_c550_ledger.jsonl # Tamper-evident real-silicon C550 verification ledger
+└── tests/                      # Full zero-dependency CPU test suite (runs live in GitHub Actions CI)
 ```
 
 ## Quickstart
 
-### Run unit & anti-cheat tests (CPU or GPU)
+### 1. Run full unit, anti-cheat, subprocess-isolation & loopback-LLM tests (zero GPU required)
 ```bash
-PYTHONPATH=src pytest -v
+pip install -e ".[dev]"
+pytest -v
 ```
-On GPU hosts with PyTorch (`MetaX C550`, `AMD ROCm`), all **6/6 tests** pass (including input-mutation anti-cheat detection and JSONL ledger emission).
 
-### Run live MetaX C550 judge
+### 2. CLI Commands
 ```bash
+# Detect hardware backend without pynvml
+openkda detect --json
+
+# Judge a candidate kernel in an isolated child subprocess
+openkda judge \
+  --spec examples/tasks/kda_l2norm_spec.py \
+  --candidate examples/tasks/kda_l2norm_seed.py \
+  --policy pure_triton \
+  --ledger evidence/run_ledger.jsonl
+
+# Run autonomous LLM evolutionary kernel search (ModelScope / vLLM / OpenAI compatible)
+OPENKDA_API_BASE=https://api-inference.modelscope.cn/v1 \
+OPENKDA_API_KEY=... \
+OPENKDA_MODEL=Qwen/Qwen3-Coder-480B-A35B-Instruct \
+openkda evolve \
+  --spec examples/tasks/kda_l2norm_spec.py \
+  --seed-kernel examples/tasks/kda_l2norm_seed.py \
+  --out-dir runs/kda_l2norm \
+  --generations 6
+
+# Render a tamper-evident JSONL ledger as a Markdown leaderboard
+openkda report --ledger evidence/metax_c550_ledger.jsonl --format md
+```
+
+### 3. Run live MetaX C550 or AMD MI300X / ROCm verification
+```bash
+# MetaX C550 (against upstream FlagGems-sglang)
 PYTHONPATH=src python3 examples/run_metax_c550_judge.py \
   --flaggems-repo /path/to/FlagGems-sglang \
   --ops extend_attention context_attention \
   --ledger evidence/metax_c550_ledger.jsonl
+
+# AMD MI300X / Strix Halo / R9700 (against real upstream FLA / PyTorch baseline)
+PYTHONPATH=src python3 examples/run_amd_mi300x_judge.py \
+  --fla-repo /path/to/flash-linear-attention \
+  --ledger evidence/amd_mi300x_ledger.jsonl
 ```
 
 ## Roadmap (ModelScope AI Hackathon Tour 2027 · Track 1.1)
-- [x] Decouple `NVlabs/kda` NVIDIA/CUDA primitives into `HardwareBackend` protocol (`AMDROCmBackend`, `MetaXMACABackend`)
-- [x] Build anti-reward-hacking isolated judge with cold-L2 paired ABBA timing & JSONL evidence ledger
-- [x] End-to-end non-NVIDIA real-silicon validation on 64 GB MetaX C550 (`#514` + `#515`)
-- [ ] Live ROCm validation on AMD MI300X (`gfx942`) via ModelScope × AMD Developer Program
+- [x] Decouple `NVlabs/kda` NVIDIA/CUDA primitives into 4-vendor `HardwareBackend` protocol (AMD ROCm, MetaX MACA, Ascend NPU, NVIDIA CUDA — zero `pynvml`)
+- [x] Build Stage 0 AST static gate + isolated child-subprocess anti-cheat judge (multi-seed, input mutation, alias, cached-storage reuse, `max_rel_l2`, SIGKILL timeout, 10% ABBA drift guard, `flock` SHA-256 JSONL)
+- [x] Build autonomous `EvolutionaryKernelAgent` + pure-stdlib OpenAI-compatible proposer + hardware `SKILL.md` injector + `openkda` CLI + GitHub Actions CI
+- [x] End-to-end non-NVIDIA real-silicon validation on 64 GB MetaX C550 (`FlagGems-sglang#514`, `#515`, `flash-linear-attention#2311`)
+- [ ] Live ROCm validation & evolutionary run on AMD MI300X (`gfx942`) via ModelScope × AMD Developer Program (100h credited)
 - [ ] Live Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) kernel optimization + `rocprofv3` profiling loop
-- [ ] Full agentic search loop integration & reproducible evaluation report on GitHub + ModelScope Hub
 
 ## License
 Apache-2.0

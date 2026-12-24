@@ -4,18 +4,35 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkda"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open Multi-Backend Kernel Design Agent (AMD ROCm Strix Halo / R9700 / MI300X, MetaX MACA, Ascend NPU, NVIDIA CUDA)"
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
 
+[project.scripts]
+openkda = "openkda.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-dir]
+"openkda.skills_data" = "skills"
+
+[tool.setuptools.package-data]
+"openkda.skills_data" = ["*/SKILL.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "PIE", "RUF"]
+ignore = ["E501", "B905"]

@@ -1,7 +1,7 @@
 # Copyright 2026 OpenKDA Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Unit tests for OpenKDA multi-backend abstractions, parsers, and anti-cheat judge."""
+"""Unit tests for OpenKDA 4-vendor hardware backends, flock locks, skills, and in-process judge."""
 
 from __future__ import annotations
 
@@ -16,9 +16,17 @@ from openkda.backends.amd_rocm import (
     parse_amd_smi_json,
     parse_rocm_smi_csv,
 )
+from openkda.backends.ascend_npu import AscendNPUBackend, parse_npu_smi
+from openkda.backends.locks import device_lock, try_lock_device, unlock_device
 from openkda.backends.metax_maca import MetaXMACABackend, parse_mx_smi
-from openkda.backends.registry import detect_backend
-
+from openkda.backends.nvidia_cuda import NVIDIACUDABackend, parse_nvidia_smi_csv
+from openkda.backends.registry import detect_backend, list_backends
+from openkda.judge.isolated_judge import (
+    check_anti_cheat_and_accuracy,
+    compute_abba_timing,
+    run_abba_judge,
+)
+from openkda.skills import build_skill_prompt_block, skill_names_for_device
 
 SAMPLE_MX_SMI = """
 =================== MetaX System Management Interface Log ===================
@@ -63,6 +71,22 @@ SAMPLE_ROCM_SMI_CSV = """device,Card series,GFX Version,VRAM Total Memory (B),VR
 card0,AMD Instinct MI300X,gfx942,206158430208,2147483648,12
 """
 
+SAMPLE_NPU_SMI = """
++------------------------------------------------------------------------------------------------+
+| npu-smi 24.1.rc2                 Version: 24.1.rc2                                             |
++---------------------------+---------------+----------------------------------------------------+
+| NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|
+| Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)        |
++===========================+===============+====================================================+
+| 0     910B4               | OK            | 92.4        41                0    / 0             |
+| 0     0                   | 0000:C1:00.0  | 15          1200/15053        2048/32768           |
++===========================+===============+====================================================+
+"""
+
+SAMPLE_NVIDIA_SMI_CSV = """0, NVIDIA H100 80GB HBM3, GPU-1111, 81559, 1024, 3, 9.0, 560.35.03
+1, NVIDIA RTX PRO 6000, GPU-2222, 97887, 512, 0, 12.0, 570.12.01
+"""
+
 
 def test_parse_mx_smi_real_c550_output():
     devs = parse_mx_smi(SAMPLE_MX_SMI)
@@ -90,9 +114,7 @@ def test_parse_amd_smi_strix_halo_and_r9700():
     assert r9700.l2_cache_bytes == 64 * 1024 * 1024
 
     backend = AMDROCmBackend()
-    # Unified-memory Strix Halo flush is capped at <= 48MB to avoid host page thrashing.
     assert backend.l2_flush_bytes(strix) == 48 * 1024 * 1024
-    # Discrete R9700 flushes 2x 64MB Infinity Cache = 128MB.
     assert backend.l2_flush_bytes(r9700) == 128 * 1024 * 1024
 
 
@@ -106,31 +128,110 @@ def test_parse_rocm_smi_mi300x():
     assert AMDROCmBackend().l2_flush_bytes(mi) == 512 * 1024 * 1024
 
 
-def test_detect_backend_without_pynvml():
+def test_parse_npu_smi_ascend_910b4():
+    devs = parse_npu_smi(SAMPLE_NPU_SMI)
+    assert len(devs) == 1
+    d = devs[0]
+    assert d.vendor == "ascend_npu"
+    assert d.arch == "ascend910b4"
+    assert d.used_memory_mb == 2048
+    assert d.total_memory_mb == 32768
+    assert d.utilization_pct == 15
+    assert d.shared_memory_bytes == 196608
+    flags = AscendNPUBackend().container_runtime_flags([0])
+    assert "--device=/dev/davinci0" in flags
+    assert "ASCEND_RT_VISIBLE_DEVICES=0" in flags
+
+
+def test_parse_nvidia_smi_csv_zero_pynvml():
+    devs = parse_nvidia_smi_csv(SAMPLE_NVIDIA_SMI_CSV)
+    assert len(devs) == 2
+    h100, rtx = devs
+    assert h100.vendor == "nvidia_cuda"
+    assert h100.arch == "sm_90"
+    assert h100.wave_size == 32
+    assert h100.driver_version == "560.35.03"
+    assert rtx.arch == "sm_120"
+    assert NVIDIACUDABackend().l2_flush_bytes(h100) == 100 * 1024 * 1024
+
+
+def test_detect_backend_priority_all_four_vendors():
+    assert set(list_backends().keys()) == {
+        "amd_rocm",
+        "metax_maca",
+        "ascend_npu",
+        "nvidia_cuda",
+    }
     mx = detect_backend(which_fn=lambda cmd: "/usr/bin/mx-smi" if cmd == "mx-smi" else None)
     assert isinstance(mx, MetaXMACABackend)
     amd = detect_backend(which_fn=lambda cmd: "/opt/rocm/bin/amd-smi" if cmd == "amd-smi" else None)
     assert isinstance(amd, AMDROCmBackend)
+    npu = detect_backend(which_fn=lambda cmd: "/usr/local/bin/npu-smi" if cmd == "npu-smi" else None)
+    assert isinstance(npu, AscendNPUBackend)
+    nv = detect_backend(which_fn=lambda cmd: "/usr/bin/nvidia-smi" if cmd == "nvidia-smi" else None)
+    assert isinstance(nv, NVIDIACUDABackend)
+    # MetaX takes priority over nvidia-smi compatibility shims
+    mx_prio = detect_backend(
+        which_fn=lambda cmd: f"/usr/bin/{cmd}" if cmd in {"mx-smi", "nvidia-smi"} else None
+    )
+    assert isinstance(mx_prio, MetaXMACABackend)
     assert "--device=/dev/kfd" in amd.container_runtime_flags([0, 1])
     assert "HIP_VISIBLE_DEVICES=0,1" in amd.container_runtime_flags([0, 1])
 
 
-def test_infer_amd_arch_by_name():
+def test_infer_amd_arch_and_skill_injection():
     assert infer_amd_arch_spec("AMD Ryzen AI Max+ 395 w/ Radeon 8060S").arch == "gfx1151"
     assert infer_amd_arch_spec("Radeon AI PRO R9700").arch == "gfx1201"
     assert infer_amd_arch_spec("AMD Instinct MI300X").arch == "gfx942"
 
+    mi = parse_rocm_smi_csv(SAMPLE_ROCM_SMI_CSV)[0]
+    assert skill_names_for_device(mi) == ("amd-mi300x-gfx942", "rocm-profiling")
+    block = build_skill_prompt_block(mi)
+    assert "amd-mi300x-gfx942" in block
+    assert "rocprofv3" in block
 
-def test_anti_cheat_judge_catches_input_mutation_and_runs_abba(tmp_path: Path):
-    torch = pytest.importorskip("torch")
-    from openkda.judge.isolated_judge import check_anti_cheat_and_accuracy, run_abba_judge
+    c550 = parse_mx_smi(SAMPLE_MX_SMI)[0]
+    assert skill_names_for_device(c550) == ("metax-c550-maca",)
+    assert "C550" in build_skill_prompt_block(c550)
 
-    x = torch.randn(4, 8)
-    before = [x.clone()]
-    expected = x * 2.0
 
-    # Cheat attempt: candidate mutates read-only input tensor
-    x.add_(1.0)
+def test_cross_process_device_lock(tmp_path: Path):
+    with device_lock("amd_rocm", 0, lock_dir=tmp_path) as lock_file:
+        assert lock_file.is_file()
+        # Contending non-blocking acquisition fails cleanly while held
+        assert try_lock_device("amd_rocm", 0, lock_dir=tmp_path) is None
+        with pytest.raises(RuntimeError, match="currently locked"), device_lock(
+            "amd_rocm", 0, lock_dir=tmp_path
+        ):
+            pass
+    # Once released, re-acquiring succeeds
+    fd = try_lock_device("amd_rocm", 0, lock_dir=tmp_path)
+    assert fd is not None
+    unlock_device(fd)
+
+
+def test_abba_thermal_drift_guard_clamps_baseline():
+    # Stable B1=100, B2=102 -> average 101, no drift warning
+    t_base, t_cand, drift, warn = compute_abba_timing(100.0, 50.0, 50.0, 102.0)
+    assert not warn
+    assert pytest.approx(t_base) == 101.0
+    assert pytest.approx(t_cand) == 50.0
+    assert drift < 0.05
+
+    # Thermal throttle spike B1=100, B2=150 -> >10% drift clamps to min(100, 150) = 100
+    t_base2, _, drift2, warn2 = compute_abba_timing(100.0, 50.0, 50.0, 150.0)
+    assert warn2
+    assert pytest.approx(t_base2) == 100.0
+    assert drift2 > 0.45
+
+
+def test_in_process_anti_cheat_judge_cpu_zero_torch(tmp_path: Path):
+    x = [1.0, 2.0, 3.0, 4.0]
+    before = [list(x)]
+    expected = [v * 2.0 for v in x]
+
+    # Cheat 1: mutate read-only input
+    x[0] = 999.0
     ok, _, reason = check_anti_cheat_and_accuracy(
         actual=expected,
         expected=expected,
@@ -140,9 +241,20 @@ def test_anti_cheat_judge_catches_input_mutation_and_runs_abba(tmp_path: Path):
     assert not ok
     assert "mutated" in reason
 
-    # Clean candidate run + JSONL ledger output
+    # Cheat 2: alias read-only input directly
+    clean_x = [1.0, 2.0, 3.0, 4.0]
+    ok_alias, _, reason_alias = check_anti_cheat_and_accuracy(
+        actual=clean_x,
+        expected=list(clean_x),
+        inputs_before=[list(clean_x)],
+        inputs_after=[clean_x],
+    )
+    assert not ok_alias
+    assert "aliases" in reason_alias
+
+    # Clean run + locked JSONL ledger
     cand_file = tmp_path / "cand.py"
-    cand_file.write_text("def run(t): return t * 2.0\n", encoding="utf-8")
+    cand_file.write_text("def run(t): return [v * 2.0 for v in t]\n", encoding="utf-8")
     report = run_abba_judge(
         op_name="scale2",
         vendor="cpu",
@@ -150,10 +262,10 @@ def test_anti_cheat_judge_catches_input_mutation_and_runs_abba(tmp_path: Path):
         device_arch="host",
         device_type="cpu",
         candidate_path=cand_file,
-        candidate_fn=lambda t: t * 2.0,
-        baseline_fn=lambda t: t + t,
-        reference_fn=lambda t: t * 2.0,
-        cases=[("(4,8)", (torch.randn(4, 8),))],
+        candidate_fn=lambda t: [v * 2.0 for v in t],
+        baseline_fn=lambda t: [v + v for v in t],
+        reference_fn=lambda t: [v * 2.0 for v in t],
+        cases=[("(4,)", ([1.0, 2.0, 3.0, 4.0],))],
         warmup=1,
         iters=3,
     )

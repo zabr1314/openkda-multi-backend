@@ -10,8 +10,8 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Mapping, Sequence
 
 from .base import (
     ClockControlResult,
@@ -93,7 +93,7 @@ def infer_amd_arch_spec(name: str, arch_hint: str = "") -> _AmdArchSpec:
             default_cus=64,
         )
     low = name.lower()
-    if "strix halo" in low or "8060s" in low or "max+ 395" in low or "395" in low:
+    if "strix halo" in low or "8060s" in low or "max+ 395" in low or "ryzen ai max" in low:
         return AMD_ARCH_SPECS["gfx1151"]
     if "r9700" in low or "9070" in low:
         return AMD_ARCH_SPECS["gfx1201"]
@@ -112,13 +112,25 @@ def infer_amd_arch_spec(name: str, arch_hint: str = "") -> _AmdArchSpec:
     )
 
 
+def _safe_json_int(raw: object, default: int = 0) -> int:
+    if isinstance(raw, bool):
+        return default
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str):
+        m = re.search(r"(\d+(?:\.\d+)?)", raw)
+        if m:
+            return int(float(m.group(1)))
+    return default
+
+
 def parse_amd_smi_json(raw: str) -> list[DeviceInfo]:
     """Parse ``amd-smi list --json`` or ``amd-smi static/metric --json`` output."""
     payload = json.loads(raw)
     entries = payload if isinstance(payload, list) else payload.get("gpu_data", [])
     devices: list[DeviceInfo] = []
     for pos, item in enumerate(entries):
-        idx = int(item.get("gpu", pos))
+        idx = _safe_json_int(item.get("gpu", pos), pos)
         asic = item.get("asic", {}) if isinstance(item.get("asic"), dict) else {}
         mem = item.get("mem_usage", {}) if isinstance(item.get("mem_usage"), dict) else {}
         usage = item.get("usage", {}) if isinstance(item.get("usage"), dict) else {}
@@ -135,9 +147,12 @@ def parse_amd_smi_json(raw: str) -> list[DeviceInfo]:
             or ""
         )
         spec = infer_amd_arch_spec(name, arch_hint)
-        total_mb = int(mem.get("total_vram", {}).get("value", 0) if isinstance(mem.get("total_vram"), dict) else mem.get("total_vram_mb", 0))
-        used_mb = int(mem.get("used_vram", {}).get("value", 0) if isinstance(mem.get("used_vram"), dict) else mem.get("used_vram_mb", 0))
-        util = int(usage.get("gfx_activity", {}).get("value", 0) if isinstance(usage.get("gfx_activity"), dict) else usage.get("gfx_activity", 0))
+        raw_total = mem.get("total_vram", {}).get("value", 0) if isinstance(mem.get("total_vram"), dict) else mem.get("total_vram_mb", 0)
+        raw_used = mem.get("used_vram", {}).get("value", 0) if isinstance(mem.get("used_vram"), dict) else mem.get("used_vram_mb", 0)
+        raw_util = usage.get("gfx_activity", {}).get("value", 0) if isinstance(usage.get("gfx_activity"), dict) else usage.get("gfx_activity", 0)
+        total_mb = _safe_json_int(raw_total, 0)
+        used_mb = _safe_json_int(raw_used, 0)
+        util = _safe_json_int(raw_util, 0)
         devices.append(
             DeviceInfo(
                 vendor="amd_rocm",
@@ -175,8 +190,8 @@ def parse_rocm_smi_csv(raw: str) -> list[DeviceInfo]:
         arch_hint = row.get("gfx version") or ""
         spec = infer_amd_arch_spec(name, arch_hint)
 
-        def _parse_mb(key: str) -> int:
-            val = row.get(key, "0")
+        def _parse_mb(key: str, _row: dict[str, str] = row) -> int:
+            val = _row.get(key, "0")
             m_num = re.search(r"(\d+)", val)
             if not m_num:
                 return 0
@@ -221,7 +236,7 @@ class AMDROCmBackend:
             import torch
 
             return bool(getattr(torch.version, "hip", None)) and torch.cuda.is_available()
-        except Exception:
+        except (ImportError, RuntimeError):
             return False
 
     def query_devices(self) -> list[DeviceInfo]:
@@ -238,7 +253,7 @@ class AMDROCmBackend:
             if proc.returncode == 0 and proc.stdout.strip():
                 try:
                     devices = parse_amd_smi_json(proc.stdout)
-                except Exception:
+                except (ValueError, KeyError, TypeError):
                     devices = []
         if not devices and shutil.which("rocm-smi"):
             proc = subprocess.run(
@@ -332,8 +347,11 @@ class AMDROCmBackend:
         if raw_vis:
             allowed = {tok.strip() for tok in raw_vis.split(",") if tok.strip()}
             filtered = [d for d in devices if str(d.index) in allowed or d.uuid in allowed]
-            if filtered:
-                devices = filtered
+            if not filtered:
+                raise RuntimeError(
+                    f"Visible device mask {raw_vis!r} matched 0 AMD ROCm GPUs"
+                )
+            devices = filtered
         return min(devices, key=lambda d: (d.used_memory_mb, d.utilization_pct, d.index))
 
     def l2_flush_bytes(self, device: DeviceInfo) -> int:

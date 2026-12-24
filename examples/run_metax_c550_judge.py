@@ -12,8 +12,8 @@ evidence ledger.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import torch
 
@@ -30,8 +30,8 @@ def judge_extend_attention(
     warmup: int,
     iters: int,
 ):
-    from baseline import extend_attention as workload
     import flaggems_sglang
+    from baseline import extend_attention as workload
     from flaggems_sglang.ops.extend_attention import extend_attention as generic_op
     from flaggems_sglang.reference import get_reference
 
@@ -80,8 +80,8 @@ def judge_context_attention(
     warmup: int,
     iters: int,
 ):
-    from baseline import context_attention as workload
     import flaggems_sglang
+    from baseline import context_attention as workload
     from flaggems_sglang.ops.context_attention import (
         context_attention as generic_op,
     )
@@ -151,7 +151,7 @@ def main() -> int:
 
     backend = detect_backend()
     if not isinstance(backend, MetaXMACABackend):
-        raise RuntimeError(
+        raise TypeError(
             f"Expected MetaXMACABackend on this host, got {type(backend).__name__}"
         )
 
@@ -213,7 +213,7 @@ def main() -> int:
                 else "   n/a"
             )
             print(
-                f"  {r.shape_label:<32} | pass={str(r.passed):<5} | err={r.max_abs_err:.2e} | "
+                f"  {r.shape_label:<32} | pass={r.passed!s:<5} | err={r.max_abs_err:.2e} | "
                 f"base={r.baseline_us:9.1f}us | cand={r.candidate_us:9.1f}us | "
                 f"vsBase={r.speedup_vs_baseline:6.2f}x | vsRef={ref_str}"
             )
