@@ -46,7 +46,7 @@ Before AMD Strix Halo / R9700 event hardware is provisioned, `OpenKDA`'s hardwar
 | :--- | :--- | :---: | :---: | :---: |
 | `extend_attention` (`bf16`) | [`flagos-ai/FlagGems-sglang#514`](https://github.com/flagos-ai/FlagGems-sglang/pull/514) | 7/7 (+14 edge) | **6.48x** vs generic (**13.35x** max) / **13.27x** vs ref | **20.22x** (7 shapes; beats MTT S5000 19.58x) |
 | `context_attention` (`fp32`) | [`flagos-ai/FlagGems-sglang#515`](https://github.com/flagos-ai/FlagGems-sglang/pull/515) | 10/10 (+16 edge) | **2.37x** vs generic (**4.41x** max) / **5.64x** vs ref | **5.37x** core 6 (was 1.59x) / **9.45x** all 10 |
-| Full MetaX MACA backend (KDA + GDN + Wave64) | [`fla-org/flash-linear-attention#2311`](https://github.com/fla-org/flash-linear-attention/pull/2311) | 25 files, KDA fwd+bwd + GDN + L2Norm | `chunk_kda`: **55.10x** vs PyTorch ref (`3.63 ms` on `4×2048×16×128 bf16`) | Also fixes 3 shared Wave64/64KB-LDS bugs benefiting AMD MI300X |
+| Full MetaX MACA backend (KDA + GDN + Wave64) | [`fla-org/flash-linear-attention#2311`](https://github.com/fla-org/flash-linear-attention/pull/2311) | 25 files, 8 KDA fwd+bwd kernels + GDN + L2Norm | `chunk_kda fwd`: **55.10x** vs eager FP32 PyTorch ref (`3.63 ms` on `4×2048×16×128 bf16`) | Also fixes 3 shared Wave64/64KB-LDS bugs benefiting AMD MI300X |
 
 > Note: `openkda report --ledger evidence/metax_c550_ledger.jsonl --format md` prints the 32 MB cold-L2 ABBA ledger values (`6.48x / 13.27x` and `2.37x / 5.64x`). Official FlagGems comprehensive benchmarks run warm-cache without L2 flushing (`20.22x` and `9.45x`).
 > Platform support: Linux & macOS (POSIX `fcntl.flock` and `os.killpg` process-group isolation).
@@ -148,6 +148,13 @@ PYTHONPATH=src python3 examples/run_amd_mi300x_judge.py \
 - [x] End-to-end non-NVIDIA real-silicon validation on 64 GB MetaX C550 (`FlagGems-sglang#514`, `#515`, `flash-linear-attention#2311`)
 - [ ] Live ROCm validation & evolutionary run on AMD MI300X (`gfx942`) via ModelScope × AMD Developer Program (100h credited)
 - [ ] Live Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) kernel optimization + `rocprofv3` profiling loop
+
+## AI Systems Lab Ecosystem
+
+- **Domestic Mirror (GitCode, No-VPN)**: [gcw_jEmkCup3/openkda-multi-backend](https://gitcode.com/gcw_jEmkCup3/openkda-multi-backend)
+- **30-Second Verifiable Proof Ledger (`32` Compute PRs across `19` Flagship Repos & `5` Architectures: `1 MERGED`, `3 APPROVED`, `28 OPEN`)**: [github.com/zabr1314](https://github.com/zabr1314)
+- **Parent Multi-Chip Flagship (`20/20` Anti-Cheat Gauntlet + `6` Hardware `SKILL.md`)**: [`KernelForge v0.8.0` (`ascend-kernel-forge`)](https://github.com/zabr1314/ascend-kernel-forge) ([GitCode Mirror](https://gitcode.com/gcw_jEmkCup3/ascend-kernel-forge))
+- **Sibling Projects**: [`ascend-pdl-rmsnorm-linear`](https://github.com/zabr1314/ascend-pdl-rmsnorm-linear) (Huawei Ascend 910B4 Dual-Stream PDL vs MIX) · [`DualPolarMuon`](https://github.com/zabr1314/DualPolarMuon) (Post-Muon LLM Pretraining, 128 A100 runs) · [`gpumode-ai-kernels`](https://github.com/zabr1314/gpumode-ai-kernels) (NVIDIA GPU MODE Peak 16/32 `#1`)
 
 ## License
 Apache-2.0
