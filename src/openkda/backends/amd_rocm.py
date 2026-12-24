@@ -225,6 +225,8 @@ class AMDROCmBackend:
             return False
 
     def query_devices(self) -> list[DeviceInfo]:
+        torch_devs = {d.index: d for d in self._query_via_torch()}
+        devices: list[DeviceInfo] = []
         if shutil.which("amd-smi"):
             proc = subprocess.run(
                 ["amd-smi", "metric", "--usage", "--mem-usage", "--json"],
@@ -235,10 +237,10 @@ class AMDROCmBackend:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 try:
-                    return parse_amd_smi_json(proc.stdout)
+                    devices = parse_amd_smi_json(proc.stdout)
                 except Exception:
-                    pass
-        if shutil.which("rocm-smi"):
+                    devices = []
+        if not devices and shutil.which("rocm-smi"):
             proc = subprocess.run(
                 ["rocm-smi", "--showproductname", "--showmeminfo", "vram", "--showuse", "--csv"],
                 capture_output=True,
@@ -248,9 +250,41 @@ class AMDROCmBackend:
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 devices = parse_rocm_smi_csv(proc.stdout)
-                if devices:
-                    return devices
-        return self._query_via_torch()
+        if not devices:
+            return list(torch_devs.values())
+        # Enrich partial SMI records (e.g. ROCm 7.x `amd-smi metric` omitting `asic`)
+        # with live PyTorch HIP device properties when available.
+        enriched: list[DeviceInfo] = []
+        for d in devices:
+            td = torch_devs.get(d.index)
+            if td is not None and (
+                d.arch == "gfx_unknown"
+                or d.total_memory_mb == 0
+                or d.name == "AMD Radeon/Instinct GPU"
+            ):
+                spec = infer_amd_arch_spec(td.name, td.arch)
+                enriched.append(
+                    DeviceInfo(
+                        vendor="amd_rocm",
+                        index=d.index,
+                        name=td.name if d.name == "AMD Radeon/Instinct GPU" else d.name,
+                        arch=td.arch if d.arch == "gfx_unknown" else d.arch,
+                        uuid=d.uuid,
+                        total_memory_mb=d.total_memory_mb or td.total_memory_mb,
+                        used_memory_mb=d.used_memory_mb,
+                        utilization_pct=d.utilization_pct,
+                        compute_units=td.compute_units or spec.default_cus,
+                        shared_memory_bytes=spec.shared_memory_bytes,
+                        l2_cache_bytes=spec.l2_cache_bytes,
+                        unified_memory=spec.unified_memory,
+                        wave_size=td.wave_size or spec.wave_size,
+                        driver_version=d.driver_version,
+                        sdk_version=d.sdk_version or td.sdk_version,
+                    )
+                )
+            else:
+                enriched.append(d)
+        return enriched
 
     def _query_via_torch(self) -> list[DeviceInfo]:
         try:
