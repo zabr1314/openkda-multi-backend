@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenKDA Multi-Backend Verification Dashboard</title>
+<title>OpenKDA Multi-Backend Real-Silicon Dashboard (AMD MI308X gfx942 + MetaX C550)</title>
 <style>
   :root {
     --bg: #0b1120; --surface: #111827; --border: #1f2937;
@@ -49,12 +49,12 @@
 <body>
 <div class="container">
   <header>
-    <h1>OpenKDA Multi-Backend Verification Dashboard</h1>
-    <p class="muted">Zero-pynvml Multi-Backend Kernel Design Agent &middot; Stage 0 AST Gate + Subprocess Isolation + Cold-Cache Paired ABBA &middot; Verified Hardware: MetaX C550 (maca_80), amd_rocm (gfx942)</p>
+    <h1>OpenKDA Multi-Backend Real-Silicon Dashboard (AMD MI308X gfx942 + MetaX C550)</h1>
+    <p class="muted">Zero-pynvml Multi-Backend Kernel Design Agent &middot; Stage 0 AST Gate + Subprocess Isolation + Cold-Cache Paired ABBA &middot; Verified Hardware: AMD CDNA3 (Instinct MI300X / MI308X) (gfx942), MetaX C550 (maca_80)</p>
   </header>
 
   <div class="kpi-grid">
-    <div class="kpi"><div class="label">Verified Runs</div><div class="val">3 / 3 (100%)</div></div>
+    <div class="kpi"><div class="label">Verified Runs</div><div class="val">6 / 6 (100%)</div></div>
     <div class="kpi"><div class="label">Peak Geomean vs Upstream</div><div class="val">6.48x</div></div>
     <div class="kpi"><div class="label">Peak Geomean vs FP32 Ref</div><div class="val">13.27x</div></div>
     <div class="kpi"><div class="label">Hardware Targets</div><div class="val">2</div></div>
@@ -69,15 +69,22 @@
           <th>AST Gate</th><th>Pass</th><th class="num">vs Upstream</th><th class="num">vs Ref</th><th>SHA-256</th>
         </tr>
       </thead>
-      <tbody><tr><td>1</td><td><code>kda_l2norm_fwd</code></td><td><span class="badge vendor">amd_rocm</span> amd_rocm (gfx942)</td><td>512 MB</td><td><code>subprocess</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>1.09x</strong></td><td class="num">7.07x</td><td><code>970ec5dab52e</code></td></tr><tr><td>2</td><td><code>extend_attention</code></td><td><span class="badge vendor">metax_maca</span> MetaX C550 (maca_80)</td><td>32 MB</td><td><code>in_process</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>6.48x</strong></td><td class="num">13.27x</td><td><code>91cb3c819351</code></td></tr><tr><td>3</td><td><code>context_attention</code></td><td><span class="badge vendor">metax_maca</span> MetaX C550 (maca_80)</td><td>32 MB</td><td><code>in_process</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>2.37x</strong></td><td class="num">5.64x</td><td><code>c0c45b86e9d4</code></td></tr></tbody>
+      <tbody><tr><td>1</td><td><code>kda_l2norm_fwd</code></td><td><span class="badge vendor">amd_rocm</span> AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</td><td>512 MB</td><td><code>subprocess</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>1.10x</strong></td><td class="num">7.13x</td><td><code>970ec5dab52e</code></td></tr><tr><td>2</td><td><code>kda_l2norm_fwd</code></td><td><span class="badge vendor">amd_rocm</span> AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</td><td>512 MB</td><td><code>subprocess</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>1.16x</strong></td><td class="num">7.46x</td><td><code>01e54c906547</code></td></tr><tr><td>3</td><td><code>fused_kda_gate</code></td><td><span class="badge vendor">amd_rocm</span> AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</td><td>512 MB</td><td><code>subprocess</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>1.20x</strong></td><td class="num">4.40x</td><td><code>394814a0e47e</code></td></tr><tr><td>4</td><td><code>fused_rmsnorm_gated</code></td><td><span class="badge vendor">amd_rocm</span> AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</td><td>512 MB</td><td><code>subprocess</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>1.12x</strong></td><td class="num">5.12x</td><td><code>1d7d7699fbc4</code></td></tr><tr><td>5</td><td><code>extend_attention</code></td><td><span class="badge vendor">metax_maca</span> MetaX C550 (maca_80)</td><td>32 MB</td><td><code>in_process</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>6.48x</strong></td><td class="num">13.27x</td><td><code>91cb3c819351</code></td></tr><tr><td>6</td><td><code>context_attention</code></td><td><span class="badge vendor">metax_maca</span> MetaX C550 (maca_80)</td><td>32 MB</td><td><code>in_process</code></td><td><span class="badge ok">PASS</span></td><td><span class="badge ok">PASS</span></td><td class="num"><strong>2.37x</strong></td><td class="num">5.64x</td><td><code>c0c45b86e9d4</code></td></tr></tbody>
     </table>
   </section>
 
   
   
+<section class="card">
+  <h2>AMD <code>rocprofv3</code> Hardware Counter Diagnosis</h2>
+  <div class="mini-grid"><div class="mini-kpi"><div class="label">Primary Kernel</div><div class="val"><code>_kda_l2norm_rocm_kernel</code></div></div><div class="mini-kpi"><div class="label">Bottleneck</div><div class="val"><span class="badge warn">MEMORY_BANDWIDTH_BOUND</span></div></div><div class="mini-kpi"><div class="label">Avg Latency</div><div class="val">113.77 us (31 calls)</div></div><div class="mini-kpi"><div class="label">VGPR / SGPR</div><div class="val">20 / 32</div></div><div class="mini-kpi"><div class="label">LDS / Scratch</div><div class="val">0 B / 0 B</div></div><div class="mini-kpi"><div class="label">Achieved HBM BW</div><div class="val">1179.9 GB/s</div></div><div class="mini-kpi"><div class="label">L2 / TCC Hit Rate</div><div class="val">n/a</div></div></div>
+  <h3>Actionable Compiler / Kernel Directives</h3>
+  <ul class="directives"><li>Observed HBM traffic 1179.9 GB/s: coalesce memory transactions and tune BLOCK_N/num_warps for gfx942.</li></ul>
+</section>
+
   
 <section class="card">
-  <h2>#1 <code>kda_l2norm_fwd</code> &mdash; amd_rocm (gfx942)</h2>
+  <h2>#1 <code>kda_l2norm_fwd</code> &mdash; AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</h2>
   <p class="muted">Cold-cache flush: 512 MB &middot; Seeds: <code>[0, 1337, 2027]</code> &middot; Isolation: <code>subprocess</code> &middot; SHA-256: <code>970ec5dab52e</code></p>
   <table>
     <thead>
@@ -86,12 +93,54 @@
         <th>Speedup vs Baseline</th><th class="num">Rel L2</th><th class="num">ABBA Drift</th><th>Status</th>
       </tr>
     </thead>
-    <tbody><tr><td><code>T=128_H=32_D=128_bf16</code></td><td class="num">9.8 us</td><td class="num">9.5 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:68.6%"></div></div><span class="bar-num">1.03x</span></td><td class="num">2.19e-05</td><td class="num">1.23%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=2048_H=32_D=128_bf16</code></td><td class="num">29.5 us</td><td class="num">25.5 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:77.1%"></div></div><span class="bar-num">1.16x</span></td><td class="num">1.25e-05</td><td class="num">3.03%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=32_D=128_bf16</code></td><td class="num">163.2 us</td><td class="num">141.2 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:77.0%"></div></div><span class="bar-num">1.16x</span></td><td class="num">1.17e-05</td><td class="num">0.17%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=65536_H=32_D=128_bf16</code></td><td class="num">591.2 us</td><td class="num">472.9 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:83.4%"></div></div><span class="bar-num">1.25x</span></td><td class="num">1.14e-05</td><td class="num">0.54%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=16_D=96_bf16</code></td><td class="num">66.2 us</td><td class="num">72.4 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:60.9%"></div></div><span class="bar-num">0.91x</span></td><td class="num">1.17e-05</td><td class="num">0.06%</td><td><span class="badge ok">PASS</span></td></tr></tbody>
+    <tbody><tr><td><code>T=128_H=32_D=128_bf16</code></td><td class="num">9.4 us</td><td class="num">9.7 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:64.9%"></div></div><span class="bar-num">0.97x</span></td><td class="num">2.19e-05</td><td class="num">6.14%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=2048_H=32_D=128_bf16</code></td><td class="num">29.7 us</td><td class="num">25.9 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:76.3%"></div></div><span class="bar-num">1.14x</span></td><td class="num">1.25e-05</td><td class="num">0.13%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=32_D=128_bf16</code></td><td class="num">160.8 us</td><td class="num">132.6 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:80.9%"></div></div><span class="bar-num">1.21x</span></td><td class="num">1.17e-05</td><td class="num">1.33%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=65536_H=32_D=128_bf16</code></td><td class="num">592.3 us</td><td class="num">473.1 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:83.5%"></div></div><span class="bar-num">1.25x</span></td><td class="num">1.14e-05</td><td class="num">0.22%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=16_D=96_bf16</code></td><td class="num">66.1 us</td><td class="num">68.1 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:64.7%"></div></div><span class="bar-num">0.97x</span></td><td class="num">1.17e-05</td><td class="num">0.42%</td><td><span class="badge ok">PASS</span></td></tr></tbody>
   </table>
 </section>
 
 <section class="card">
-  <h2>#2 <code>extend_attention</code> &mdash; MetaX C550 (maca_80)</h2>
+  <h2>#2 <code>kda_l2norm_fwd</code> &mdash; AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</h2>
+  <p class="muted">Cold-cache flush: 512 MB &middot; Seeds: <code>[0, 1337, 2027]</code> &middot; Isolation: <code>subprocess</code> &middot; SHA-256: <code>01e54c906547</code></p>
+  <table>
+    <thead>
+      <tr>
+        <th>Shape</th><th class="num">Baseline</th><th class="num">Candidate</th>
+        <th>Speedup vs Baseline</th><th class="num">Rel L2</th><th class="num">ABBA Drift</th><th>Status</th>
+      </tr>
+    </thead>
+    <tbody><tr><td><code>T=128_H=32_D=128_bf16</code></td><td class="num">9.6 us</td><td class="num">9.5 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:67.2%"></div></div><span class="bar-num">1.01x</span></td><td class="num">2.19e-05</td><td class="num">0.00%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=2048_H=32_D=128_bf16</code></td><td class="num">29.7 us</td><td class="num">26.2 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:75.7%"></div></div><span class="bar-num">1.14x</span></td><td class="num">1.25e-05</td><td class="num">2.59%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=32_D=128_bf16</code></td><td class="num">158.7 us</td><td class="num">128.6 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:82.2%"></div></div><span class="bar-num">1.23x</span></td><td class="num">1.17e-05</td><td class="num">0.13%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=65536_H=32_D=128_bf16</code></td><td class="num">596.4 us</td><td class="num">466.9 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:85.2%"></div></div><span class="bar-num">1.28x</span></td><td class="num">1.14e-05</td><td class="num">0.62%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>T=16384_H=16_D=96_bf16</code></td><td class="num">66.1 us</td><td class="num">56.7 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:77.7%"></div></div><span class="bar-num">1.17x</span></td><td class="num">1.04e-05</td><td class="num">0.30%</td><td><span class="badge ok">PASS</span></td></tr></tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>#3 <code>fused_kda_gate</code> &mdash; AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</h2>
+  <p class="muted">Cold-cache flush: 512 MB &middot; Seeds: <code>[0, 1337, 2027]</code> &middot; Isolation: <code>subprocess</code> &middot; SHA-256: <code>394814a0e47e</code></p>
+  <table>
+    <thead>
+      <tr>
+        <th>Shape</th><th class="num">Baseline</th><th class="num">Candidate</th>
+        <th>Speedup vs Baseline</th><th class="num">Rel L2</th><th class="num">ABBA Drift</th><th>Status</th>
+      </tr>
+    </thead>
+    <tbody><tr><td><code>decode_B=16_T=1_H=32_K=128_bf16</code></td><td class="num">10.5 us</td><td class="num">9.2 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:70.5%"></div></div><span class="bar-num">1.14x</span></td><td class="num">1.32e-07</td><td class="num">0.38%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>decode_B=64_T=1_H=32_K=128_bf16</code></td><td class="num">7.4 us</td><td class="num">10.4 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:43.8%"></div></div><span class="bar-num">0.71x</span></td><td class="num">1.18e-07</td><td class="num">50.00%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_B=4_T=512_H=32_K=128_bf16</code></td><td class="num">76.0 us</td><td class="num">51.0 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:91.9%"></div></div><span class="bar-num">1.49x</span></td><td class="num">1.06e-07</td><td class="num">0.32%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_B=4_T=2048_H=32_K=128_bf16</code></td><td class="num">275.2 us</td><td class="num">169.7 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:100.0%"></div></div><span class="bar-num">1.62x</span></td><td class="num">1.22e-07</td><td class="num">0.47%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_B=4_T=1024_H=16_K=96_bf16</code></td><td class="num">65.9 us</td><td class="num">51.4 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:79.0%"></div></div><span class="bar-num">1.28x</span></td><td class="num">1.52e-07</td><td class="num">0.06%</td><td><span class="badge ok">PASS</span></td></tr></tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>#4 <code>fused_rmsnorm_gated</code> &mdash; AMD CDNA3 (Instinct MI300X / MI308X) (gfx942)</h2>
+  <p class="muted">Cold-cache flush: 512 MB &middot; Seeds: <code>[0, 1337, 2027]</code> &middot; Isolation: <code>subprocess</code> &middot; SHA-256: <code>1d7d7699fbc4</code></p>
+  <table>
+    <thead>
+      <tr>
+        <th>Shape</th><th class="num">Baseline</th><th class="num">Candidate</th>
+        <th>Speedup vs Baseline</th><th class="num">Rel L2</th><th class="num">ABBA Drift</th><th>Status</th>
+      </tr>
+    </thead>
+    <tbody><tr><td><code>decode_T=64_H=32_D=128_bf16</code></td><td class="num">11.0 us</td><td class="num">6.9 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:100.0%"></div></div><span class="bar-num">1.58x</span></td><td class="num">7.83e-06</td><td class="num">2.20%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_T=2048_H=32_D=128_bf16</code></td><td class="num">71.5 us</td><td class="num">57.2 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:79.2%"></div></div><span class="bar-num">1.25x</span></td><td class="num">1.83e-05</td><td class="num">1.24%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_T=8192_H=32_D=128_bf16</code></td><td class="num">197.9 us</td><td class="num">211.2 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:59.3%"></div></div><span class="bar-num">0.94x</span></td><td class="num">1.74e-05</td><td class="num">1.49%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_T=16384_H=32_D=128_bf16</code></td><td class="num">385.6 us</td><td class="num">412.4 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-lag" style="width:59.2%"></div></div><span class="bar-num">0.94x</span></td><td class="num">1.64e-05</td><td class="num">0.43%</td><td><span class="badge ok">PASS</span></td></tr><tr><td><code>prefill_T=8192_H=16_D=96_bf16</code></td><td class="num">108.4 us</td><td class="num">107.3 us</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill bar-good" style="width:64.0%"></div></div><span class="bar-num">1.01x</span></td><td class="num">1.72e-05</td><td class="num">0.00%</td><td><span class="badge ok">PASS</span></td></tr></tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>#5 <code>extend_attention</code> &mdash; MetaX C550 (maca_80)</h2>
   <p class="muted">Cold-cache flush: 32 MB &middot; Seeds: <code>[]</code> &middot; Isolation: <code>in_process</code> &middot; SHA-256: <code>91cb3c819351</code></p>
   <table>
     <thead>
@@ -105,7 +154,7 @@
 </section>
 
 <section class="card">
-  <h2>#3 <code>context_attention</code> &mdash; MetaX C550 (maca_80)</h2>
+  <h2>#6 <code>context_attention</code> &mdash; MetaX C550 (maca_80)</h2>
   <p class="muted">Cold-cache flush: 32 MB &middot; Seeds: <code>[]</code> &middot; Isolation: <code>in_process</code> &middot; SHA-256: <code>c0c45b86e9d4</code></p>
   <table>
     <thead>

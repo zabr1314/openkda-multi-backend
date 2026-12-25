@@ -1,0 +1,70 @@
+{
+  "kernels": [
+    {
+      "name": "_kda_l2norm_rocm_kernel",
+      "calls": 31,
+      "total_duration_ns": 3526830.0,
+      "avg_duration_ns": 113768.709677,
+      "min_duration_ns": 98518.0,
+      "max_duration_ns": 131598.0,
+      "percentage": 98.53,
+      "lds_bytes": 0,
+      "scratch_bytes": 0,
+      "vgpr_count": 20,
+      "sgpr_count": 32,
+      "workgroup_size": 256,
+      "grid_workgroups": 32768,
+      "counters": {
+        "FETCH_SIZE": 131085.2318548387
+      }
+    },
+    {
+      "name": "void at::native::vectorized_elementwise_kernel<8, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul> >(int, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>)",
+      "calls": 1,
+      "total_duration_ns": 52761.0,
+      "avg_duration_ns": 52761.0,
+      "min_duration_ns": 52761.0,
+      "max_duration_ns": 52761.0,
+      "percentage": 1.47,
+      "lds_bytes": 0,
+      "scratch_bytes": 0,
+      "vgpr_count": 12,
+      "sgpr_count": 32,
+      "workgroup_size": 256,
+      "grid_workgroups": 16384,
+      "counters": {
+        "FETCH_SIZE": 10.9375
+      }
+    }
+  ],
+  "primary_kernel": {
+    "name": "_kda_l2norm_rocm_kernel",
+    "calls": 31,
+    "total_duration_ns": 3526830.0,
+    "avg_duration_ns": 113768.709677,
+    "min_duration_ns": 98518.0,
+    "max_duration_ns": 131598.0,
+    "percentage": 98.53,
+    "lds_bytes": 0,
+    "scratch_bytes": 0,
+    "vgpr_count": 20,
+    "sgpr_count": 32,
+    "workgroup_size": 256,
+    "grid_workgroups": 32768,
+    "counters": {
+      "FETCH_SIZE": 131085.2318548387
+    }
+  },
+  "bottleneck": "MEMORY_BANDWIDTH_BOUND",
+  "achieved_bw_gbps": 1179.8611217482378,
+  "l2_hit_rate_pct": null,
+  "lds_utilization_pct": null,
+  "directives": [
+    "Observed HBM traffic 1179.9 GB/s: coalesce memory transactions and tune BLOCK_N/num_warps for gfx942."
+  ],
+  "source_files": [
+    "59292_counter_collection.csv",
+    "59292_kernel_stats.csv",
+    "59292_kernel_trace.csv"
+  ]
+}

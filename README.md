@@ -40,14 +40,20 @@
 
 ## Real-Silicon Hardware-in-the-Loop Evidence (AMD CDNA3 `gfx942` + MetaX C550 + NVIDIA A10)
 
-### 1. Live AMD ROCm 7.2 CDNA3 (`gfx942`, 192 GiB HBM3, 80 CUs, `0x74b6` / `M3080202`)
-Validated end-to-end on real AMD `gfx942` silicon (`torch 2.12.0`, `HIP 7.2.53211`, `Triton 3.7.1`, `rocprofv3 1.1.0`, `512 MB` cold-MALL flush, `pytest 28/28 passed` in `28.52s`, live roofline `85.6 TFLOPS` FP16 / `77.6 TFLOPS` BF16 / `1902.4 GB/s` 1 GB HBM copy), with tamper-evident child-subprocess ledger proof in [`evidence/amd_mi300x_ledger.jsonl`](evidence/amd_mi300x_ledger.jsonl):
+### 1. Live AMD ROCm 7.2 CDNA3 (`AMD Instinct MI308X` / `gfx942`, 191.69 GiB HBM3, 80 CUs, `0x74b6` / `M3080202`)
+Validated end-to-end on real AMD `gfx942` silicon (`torch 2.12.0+git6bbd260`, `HIP 7.2.53211`, `Triton 3.7.1`, `rocprofv3 1.1.0`, `512 MB` cold-MALL flush, `pytest` passing, live roofline `85.6 TFLOPS` FP16 / `77.6 TFLOPS` BF16 / `1902.4 GB/s` 1 GB HBM copy), with tamper-evident isolated child-subprocess ledgers strictly benchmarked against **real upstream `fla-org/flash-linear-attention` Triton kernels** (zero strawman eager baselines) in [`evidence/amd_gfx942_suite_ledger.jsonl`](evidence/amd_gfx942_suite_ledger.jsonl) and live `rocprofv3` hardware counters in [`evidence/amd_gfx942_rocprof_summary.json`](evidence/amd_gfx942_rocprof_summary.json):
 
-| Workload / Verification | Hardware & Stack | Cold-MALL ABBA / Live Result | Notes |
-| :--- | :--- | :---: | :--- |
-| `kda_l2norm_fwd` (`bf16`, 5 shapes, `T=128..65536`) | AMD `gfx942` (192 GiB, `512 MB` flush) | **1.09x** geomean vs real upstream `fla` (**1.25x** at `T=65536`) / **7.07x** vs FP32 ref | `subprocess` isolation, `static_gate=True`, seeds `[0, 1337, 2027]`, `max_rel_l2 <= 2.19e-5` |
-| Upstream `fla` `chunk_kda` (`4×2048×16×128 bf16`) | AMD `gfx942` (ROCm 7.2.3, Triton 3.7.1) | **PASS** (`fwd`: `1862.9 us`; `bwd`: **PASS**) | Real upstream Kimi Delta Attention fwd+bwd on `gfx942` |
-| Upstream `fla` `chunk_gated_delta_rule` (`4×2048×16×128 bf16`) | AMD `gfx942` (ROCm 7.2.3, Triton 3.7.1) | **PASS** (`fwd`: `1566.9 us`) | Verified alongside `AMDROCmBackend` (`rocprofv3` ready) |
+| Operator / Workload (vs Real Upstream `fla` Triton) | Cold-512MB-MALL ABBA Geomean vs `fla` | vs FP32 Ref | Key Per-Shape & Hardware Findings |
+| :--- | :---: | :---: | :--- |
+| `kda_l2norm_fwd` (Gen-0 `seed`) | **1.10x** | **7.13x** | `T=65536, D=128`: **1.25x** (`473.1` vs `592.3 us`); non-pow2 `D=96` lagged at `0.97x` |
+| `kda_l2norm_fwd` (Gen-1 `evolved`: `D=96` 64+32 split + Wave64 autotune) | **1.16x** | **7.46x** | **5/5 shapes beat upstream `fla`!** `D=96` jumped `0.97x ->` **1.17x** (`56.7` vs `66.1 us`); `T=65536`: **1.28x** (`466.9` vs `596.4 us`) |
+| `fused_kda_gate` (`fla.ops.kda.gate.fused_kda_gate`) | **1.20x** | **4.40x** | `B=4, T=2048, H=32, K=128`: **1.62x** (`169.7` vs `275.2 us`); `T=512`: **1.49x**; non-pow2 `K=96`: **1.28x**; ABBA drift clamp verified live |
+| `fused_rmsnorm_gated` (`fla.modules.norm.fused_norm_gate.rms_norm_gated`) | **1.12x** | **5.12x** | `decode T=64`: **1.58x** (`6.94` vs `10.96 us`); `prefill T=2048`: **1.25x**; non-pow2 `D=96`: **1.01x** |
+| **Live `rocprofv3` Hardware Counters (`_kda_l2norm_rocm_kernel`)** | **`MEMORY_BANDWIDTH_BOUND`** | — | `FETCH_SIZE = 131,085 KB` -> **`1,179.9 GB/s`** read traffic (`avg=113.77 us`, `31` calls, `VGPR=20`, `SGPR=32`, `LDS=0 B`, `Scratch=0 B`, `WG=256`, `GridWGs=32768`) |
+| Upstream `fla` `chunk_kda` & `chunk_gated_delta_rule` (`4×2048×16×128 bf16`) | **PASS** | — | `chunk_kda` fwd (`1862.9 us`) + bwd **PASS**; `chunk_gated_delta_rule` fwd (`1566.9 us`) **PASS** |
+
+- **Offline Interactive Multi-Architecture Dashboard**: Pre-rendered from both verbatim ledgers + live `rocprofv3` counters at [`evidence/openkda_dashboard.html`](evidence/openkda_dashboard.html) (zero CDN deps).
+- **Real AMD `gfx942` Upstream PRs Verified on the Same Silicon**: [`ROCm/aiter#10264`](https://github.com/ROCm/aiter/pull/10264) (`MLA stage2 -inf NaN`: `3 failed -> 9 passed`), [`ROCm/aiter#10266`](https://github.com/ROCm/aiter/pull/10266) (`FlashKDA Triton slow decay`: `9.58e-3 / 4.16e-2 fail -> 89 passed`), [`triton-lang/triton#13418`](https://github.com/triton-lang/triton/pull/13418) (`HIPLauncher num_ctas` scratch), [`vllm-project/vllm#77685`](https://github.com/vllm-project/vllm/pull/77685) / [`#77686`](https://github.com/vllm-project/vllm/pull/77686).
 
 ### 2. Live MetaX C550 64 GB (`maca_80`) & NVIDIA A10 24 GB (`sm_86`)
 `OpenKDA`'s hardware-agnostic backend layer and anti-cheat cold-L2 ABBA judge have also been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`, [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl)) and **NVIDIA A10 24 GB** (`CUDA 12.8`, `pytest 28/28 passed`), producing open upstream PRs:
@@ -108,9 +114,11 @@ openkda-multi-backend/
 │   ├── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
 │   └── run_amd_mi300x_suite.py # 3-operator SGLang/KDA AMD ROCm suite + rocprofv3 + HTML dashboard
 ├── evidence/
-│   ├── amd_mi300x_ledger.jsonl # Tamper-evident real-silicon AMD gfx942 (192 GiB) ledger
-│   ├── metax_c550_ledger.jsonl # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
-│   └── openkda_dashboard.html  # Pre-rendered offline multi-architecture HTML dashboard
+│   ├── amd_gfx942_suite_ledger.jsonl   # Verbatim 3-op SGLang/KDA AMD MI308X (gfx942) ledger vs real FLA
+│   ├── amd_gfx942_rocprof_summary.json # Verbatim live rocprofv3 PMC (FETCH_SIZE -> 1179.9 GB/s) diagnosis
+│   ├── amd_mi300x_ledger.jsonl         # Initial AMD gfx942 (192 GiB) kda_l2norm_fwd ledger
+│   ├── metax_c550_ledger.jsonl         # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
+│   └── openkda_dashboard.html          # Pre-rendered offline multi-architecture HTML dashboard
 └── tests/                      # Full zero-dependency CPU test suite (runs live in GitHub Actions CI)
 ```
 
@@ -147,10 +155,11 @@ openkda evolve \
 # Diagnose AMD rocprofv3 kernel traces & PMC counters into actionable LLM feedback
 openkda profile --input path/to/rocprof_out --backend amd_rocm
 
-# Render combined multi-architecture ledgers as Markdown or offline interactive HTML dashboard
+# Render combined multi-architecture ledgers + live rocprofv3 diagnosis as offline HTML dashboard
 openkda report \
-  --ledger evidence/amd_mi300x_ledger.jsonl \
+  --ledger evidence/amd_gfx942_suite_ledger.jsonl \
   --ledger evidence/metax_c550_ledger.jsonl \
+  --rocprof evidence/amd_gfx942_rocprof_summary.json \
   --format html \
   --out evidence/openkda_dashboard.html
 ```

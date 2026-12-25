@@ -550,7 +550,9 @@ def parse_rocprof_directory(
             ):
                 traces.extend(parse_rocprofv3_kernel_trace_csv(text))
                 used_files.append(str(fpath))
-        elif lname.endswith(".json") and "rocprof" in lname and "summary" not in lname:
+        elif lname.endswith(".json") and "rocprof" in lname and (
+            path.is_file() or "summary" not in lname
+        ):
             json_candidates.append(fpath)
 
     if not stats and not traces and not counters:
