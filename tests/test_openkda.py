@@ -281,6 +281,7 @@ def test_in_process_anti_cheat_judge_cpu_zero_torch(tmp_path: Path):
 def test_amd_rocm_empty_torch_device_name_fallback(monkeypatch):
     """ROCm 7.2 on AMD gfx942 (e.g., 0x74b6 / M3080202) can return empty props.name."""
     from types import SimpleNamespace
+
     from openkda.backends.amd_rocm import AMDROCmBackend
     from openkda.backends.base import DeviceInfo
 
