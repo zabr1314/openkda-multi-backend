@@ -84,8 +84,11 @@ openkda-multi-backend/
 │   ├── agent/
 │   │   ├── llm_client.py       # Zero-dep stdlib OpenAI-compatible HTTP proposer + ScriptedProposer
 │   │   └── evolver.py          # Autonomous multi-generation evolutionary kernel search agent
+│   ├── profilers/
+│   │   └── rocprof.py          # AMD rocprofv3 CSV/PMC counter parser & bottleneck advisor
+│   ├── reporting.py            # Markdown & zero-dep offline HTML dashboard generator
 │   ├── skills.py               # Hardware-aware SKILL.md discovery & prompt auto-injector
-│   └── cli.py                  # `openkda detect | judge | evolve | report`
+│   └── cli.py                  # `openkda detect | judge | evolve | profile | report`
 ├── skills/
 │   ├── amd-strix-halo-gfx1151/SKILL.md
 │   ├── amd-r9700-gfx1201/SKILL.md
@@ -94,13 +97,20 @@ openkda-multi-backend/
 │   └── metax-c550-maca/SKILL.md
 ├── examples/
 │   ├── tasks/
-│   │   ├── kda_l2norm_spec.py  # Real-upstream baseline task spec (`fla` or `F.normalize`, zero strawmen)
-│   │   └── kda_l2norm_seed.py  # Pure-Triton seed kernel
+│   │   ├── kda_l2norm_spec.py           # Real-upstream KDA L2-Norm (`fla` / PyTorch, zero strawmen)
+│   │   ├── kda_l2norm_seed.py           # Pure-Triton Gen-0 seed kernel
+│   │   ├── kda_l2norm_evolved.py        # AMD gfx942 D=96 split + autotuned Wave64 candidate
+│   │   ├── fused_kda_gate_spec.py       # Real-upstream Fused KDA Decay Gate (`fla.ops.kda.gate`)
+│   │   ├── fused_kda_gate_seed.py       # Pure-Triton KDA gate kernel
+│   │   ├── fused_rmsnorm_gated_spec.py  # Real-upstream SGLang/KDA Fused RMSNorm * SiLU
+│   │   └── fused_rmsnorm_gated_seed.py  # Pure-Triton single-pass RMSNorm+SiLU kernel
 │   ├── run_metax_c550_judge.py # Live C550 OpenKDA judge driver
-│   └── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
+│   ├── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
+│   └── run_amd_mi300x_suite.py # 3-operator SGLang/KDA AMD ROCm suite + rocprofv3 + HTML dashboard
 ├── evidence/
 │   ├── amd_mi300x_ledger.jsonl # Tamper-evident real-silicon AMD gfx942 (192 GiB) ledger
-│   └── metax_c550_ledger.jsonl # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
+│   ├── metax_c550_ledger.jsonl # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
+│   └── openkda_dashboard.html  # Pre-rendered offline multi-architecture HTML dashboard
 └── tests/                      # Full zero-dependency CPU test suite (runs live in GitHub Actions CI)
 ```
 
@@ -134,11 +144,18 @@ openkda evolve \
   --out-dir runs/kda_l2norm \
   --generations 6
 
-# Render a tamper-evident JSONL ledger as a Markdown leaderboard
-openkda report --ledger evidence/metax_c550_ledger.jsonl --format md
+# Diagnose AMD rocprofv3 kernel traces & PMC counters into actionable LLM feedback
+openkda profile --input path/to/rocprof_out --backend amd_rocm
+
+# Render combined multi-architecture ledgers as Markdown or offline interactive HTML dashboard
+openkda report \
+  --ledger evidence/amd_mi300x_ledger.jsonl \
+  --ledger evidence/metax_c550_ledger.jsonl \
+  --format html \
+  --out evidence/openkda_dashboard.html
 ```
 
-### 3. Run live MetaX C550 or AMD MI300X / ROCm verification
+### 3. Run live MetaX C550 or AMD CDNA3 (`gfx942`) / ROCm verification
 ```bash
 # MetaX C550 (against upstream FlagGems-sglang)
 PYTHONPATH=src python3 examples/run_metax_c550_judge.py \
@@ -146,19 +163,18 @@ PYTHONPATH=src python3 examples/run_metax_c550_judge.py \
   --ops extend_attention context_attention \
   --ledger evidence/metax_c550_ledger.jsonl
 
-# AMD MI300X / Strix Halo / R9700 (against real upstream FLA / PyTorch baseline)
-PYTHONPATH=src python3 examples/run_amd_mi300x_judge.py \
+# AMD gfx942 / Strix Halo / R9700 3-op SGLang/KDA suite + live rocprofv3 + HTML dashboard
+PYTHONPATH=src python3 examples/run_amd_mi300x_suite.py \
   --fla-repo /path/to/flash-linear-attention \
-  --ledger evidence/amd_mi300x_ledger.jsonl
+  --out-dir evidence/amd_suite
 ```
 
 ## Roadmap (ModelScope AI Hackathon Tour 2027 · Track 1.1)
 - [x] Decouple `NVlabs/kda` NVIDIA/CUDA primitives into 4-vendor `HardwareBackend` protocol (AMD ROCm, MetaX MACA, Ascend NPU, NVIDIA CUDA — zero `pynvml`)
 - [x] Build Stage 0 AST static gate + isolated child-subprocess anti-cheat judge (multi-seed, input mutation, alias, cached-storage reuse, `max_rel_l2`, SIGKILL timeout, 10% ABBA drift guard, `flock` SHA-256 JSONL)
-- [x] Build autonomous `EvolutionaryKernelAgent` + pure-stdlib OpenAI-compatible proposer + hardware `SKILL.md` injector + `openkda` CLI + GitHub Actions CI
-- [x] End-to-end non-NVIDIA real-silicon validation on 64 GB MetaX C550 (`FlagGems-sglang#514`, `#515`, `flash-linear-attention#2311`)
-- [ ] Live ROCm validation & evolutionary run on AMD MI300X (`gfx942`) via ModelScope × AMD Developer Program (100h credited)
-- [ ] Live Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) kernel optimization + `rocprofv3` profiling loop
+- [x] Build autonomous `EvolutionaryKernelAgent` + pure-stdlib OpenAI-compatible proposer + hardware `SKILL.md` injector + `rocprofv3` hardware counter bottleneck advisor + offline HTML dashboard (`openkda` CLI + GitHub Actions CI)
+- [x] End-to-end real-silicon validation on **AMD CDNA3 `gfx942` (192 GiB, ROCm 7.2.3)**, **MetaX C550 (64 GB)**, and **NVIDIA A10 (24 GB)**
+- [ ] Live Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) kernel optimization + `rocprofv3` profiling loop (pending event hardware provisioning)
 
 ## AI Systems Lab Ecosystem
 

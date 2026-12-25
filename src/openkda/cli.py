@@ -1,13 +1,19 @@
 # Copyright 2026 OpenKDA Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Command-line interface for OpenKDA (`openkda detect | judge | evolve | report`)."""
+"""Command-line interface for OpenKDA (`openkda detect | judge | evolve | profile | report`)."""
 
 from __future__ import annotations
 
 import argparse
 import dataclasses
 import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,6 +23,11 @@ from .backends.base import DeviceInfo, LanguageProfile, VendorKind
 from .backends.locks import device_lock
 from .backends.registry import detect_backend, list_backends
 from .judge.subprocess_judge import run_subprocess_judge
+from .profilers.rocprof import (
+    format_profiler_feedback,
+    parse_rocprof_directory,
+)
+from .reporting import format_ledger_html, format_ledger_markdown, load_jsonl
 from .skills import skill_names_for_device
 
 
@@ -176,9 +187,11 @@ def _cmd_judge(args: argparse.Namespace) -> int:
         if report.failure_summary:
             print(f"  Reason: {report.failure_summary}")
         for r in report.results:
+            err_s = f"{r.max_abs_err:.2e}" if r.max_abs_err is not None else "n/a"
+            rel_s = f"{r.rel_l2_err:.2e}" if r.rel_l2_err is not None else "n/a"
             print(
-                f"  {r.shape_label:<24} | pass={r.passed!s:<5} | err={r.max_abs_err:.2e} | "
-                f"rel_l2={r.rel_l2_err:.2e} | base={r.baseline_us:8.1f}us | "
+                f"  {r.shape_label:<24} | pass={r.passed!s:<5} | err={err_s} | "
+                f"rel_l2={rel_s} | base={r.baseline_us:8.1f}us | "
                 f"cand={r.candidate_us:8.1f}us | speedup={r.speedup_vs_baseline:6.2f}x"
             )
     return 0 if report.all_passed else 1
@@ -195,6 +208,11 @@ def _cmd_evolve(args: argparse.Namespace) -> int:
         seed_src = args.seed_kernel.read_text(encoding="utf-8")
         proposer = ScriptedProposer([("identity dry-run", seed_src)])
 
+    profiler_feedback = ""
+    if getattr(args, "rocprof", None) is not None:
+        prof_report = parse_rocprof_directory(args.rocprof, device=dev)
+        profiler_feedback = format_profiler_feedback(prof_report)
+
     agent = EvolutionaryKernelAgent(
         proposer=proposer,
         device=dev,
@@ -208,6 +226,7 @@ def _cmd_evolve(args: argparse.Namespace) -> int:
         warmup=args.warmup,
         iters=args.iters,
         timeout_s=args.timeout,
+        profiler_feedback=profiler_feedback,
     )
     if dev.vendor != "cpu":
         with device_lock(dev.vendor, dev.index):
@@ -247,39 +266,90 @@ def _cmd_evolve(args: argparse.Namespace) -> int:
     return 0 if summary.best_candidate_sha256 else 1
 
 
-def format_ledger_markdown(entries: Sequence[dict]) -> str:
-    """Render tamper-evident JSONL ledger rows as a Markdown evaluation table."""
-    lines = [
-        "| # | Operator | Device | Isolation | Static | Pass | Geomean vs Base | Geomean vs Ref | SHA-256 |",
-        "| :-: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
-    ]
-    for idx, row in enumerate(entries, start=1):
-        dev = f"{row.get('device_name', '')} ({row.get('device_arch', '')})"
-        iso = row.get("isolation_mode", "in_process")
-        sg = "PASS" if row.get("static_gate_passed", True) else "FAIL"
-        ok = "PASS" if row.get("all_passed") else "FAIL"
-        g_base = f"{float(row.get('geomean_vs_baseline', 0.0)):.2f}x"
-        g_ref_raw = row.get("geomean_vs_reference")
-        g_ref = f"{float(g_ref_raw):.2f}x" if g_ref_raw is not None else "n/a"
-        sha = str(row.get("candidate_sha256", ""))[:12]
-        lines.append(
-            f"| {idx} | `{row.get('op_name', '')}` | {dev} | {iso} | {sg} | {ok} | {g_base} | {g_ref} | `{sha}` |"
-        )
-    return "\n".join(lines)
+def _cmd_profile(args: argparse.Namespace) -> int:
+    dev, _, _, _, vis_env = _resolve_device(args.backend)
+    if args.input is None and not args.run:
+        raise SystemExit("openkda profile requires either --input <csv_or_dir> or --run '<cmd>'.")
+
+    target_path = args.input
+    tmp_dir_ctx = None
+    if args.run:
+        run_tokens = shlex.split(args.run)
+        if not run_tokens:
+            raise SystemExit("openkda profile --run received an empty command.")
+        rocprof_bin = shutil.which("rocprofv3")
+        if not rocprof_bin:
+            raise RuntimeError("rocprofv3 not found in PATH; pass --input <csv_or_dir> to analyze offline.")
+        out_dir = args.out_dir
+        if out_dir is None:
+            tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="openkda_rocprof_")
+            out_dir = Path(tmp_dir_ctx.name)
+        else:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            rocprof_bin,
+            "--kernel-trace",
+            "--stats",
+            "--output-format",
+            "csv",
+            "-d",
+            str(out_dir),
+        ]
+        if args.pmc:
+            pmc_tokens = [tok for tok in re.split(r"[\s,]+", args.pmc.strip()) if tok]
+            if pmc_tokens:
+                cmd.extend(["--pmc", *pmc_tokens])
+        cmd.extend(["--", *run_tokens])
+        env = dict(os.environ)
+        if vis_env is not None:
+            env[vis_env[0]] = vis_env[1]
+        if dev.vendor != "cpu":
+            with device_lock(dev.vendor, dev.index):
+                proc = subprocess.run(cmd, env=env, check=False)
+        else:
+            proc = subprocess.run(cmd, env=env, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"rocprofv3 exited with status {proc.returncode}")
+        target_path = out_dir
+
+    try:
+        assert target_path is not None
+        report = parse_rocprof_directory(target_path, device=dev)
+        if args.json:
+            print(json.dumps(dataclasses.asdict(report), indent=2, ensure_ascii=False))
+        else:
+            print(format_profiler_feedback(report))
+        return 0
+    finally:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
-    if not args.ledger.is_file():
-        raise FileNotFoundError(f"Ledger file not found: {args.ledger}")
-    entries = [
-        json.loads(line)
-        for line in args.ledger.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    entries: list[dict] = []
+    for ledger_path in args.ledger:
+        entries.extend(load_jsonl(ledger_path))
+
+    trajectories = load_jsonl(args.trajectory) if args.trajectory else []
+    rocprof_report = parse_rocprof_directory(args.rocprof) if args.rocprof else None
+
     if args.format == "json":
-        print(json.dumps(entries, indent=2, ensure_ascii=False))
+        rendered = json.dumps(entries, indent=2, ensure_ascii=False)
+    elif args.format == "html":
+        rendered = format_ledger_html(
+            entries,
+            trajectories=trajectories,
+            rocprof_report=rocprof_report,
+            title=args.title,
+        )
     else:
-        print(format_ledger_markdown(entries))
+        rendered = format_ledger_markdown(entries)
+
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(rendered, encoding="utf-8")
+    else:
+        print(rendered)
     return 0
 
 
@@ -339,12 +409,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--iters", type=int, default=15)
     p_ev.add_argument("--timeout", type=float, default=120.0)
     p_ev.add_argument("--ledger", type=Path, default=None)
+    p_ev.add_argument(
+        "--rocprof",
+        type=Path,
+        default=None,
+        help="Optional rocprofv3 CSV/directory to inject hardware counter diagnosis into prompts",
+    )
     p_ev.add_argument("--json", action="store_true")
     p_ev.set_defaults(func=_cmd_evolve)
 
-    p_rep = sub.add_parser("report", help="Render JSONL ledger as Markdown or JSON")
-    p_rep.add_argument("--ledger", type=Path, required=True)
-    p_rep.add_argument("--format", choices=["md", "json"], default="md")
+    p_prof = sub.add_parser(
+        "profile", help="Parse rocprofv3 counters or run rocprofv3 live for bottleneck diagnosis"
+    )
+    p_prof.add_argument("--input", type=Path, default=None, help="Existing rocprofv3 CSV or output directory")
+    p_prof.add_argument("--run", default=None, help="Command to profile live with rocprofv3")
+    p_prof.add_argument("--pmc", default=None, help="Optional rocprofv3 --pmc counter list")
+    p_prof.add_argument("--out-dir", type=Path, default=None, help="Directory for live rocprofv3 output")
+    p_prof.add_argument(
+        "--backend",
+        choices=["amd_rocm", "metax_maca", "ascend_npu", "nvidia_cuda", "cpu"],
+        default=None,
+    )
+    p_prof.add_argument("--json", action="store_true")
+    p_prof.set_defaults(func=_cmd_profile)
+
+    p_rep = sub.add_parser("report", help="Render JSONL ledger(s) as Markdown, JSON, or HTML dashboard")
+    p_rep.add_argument(
+        "--ledger",
+        type=Path,
+        action="append",
+        required=True,
+        help="JSONL ledger path (repeatable to combine multiple architectures)",
+    )
+    p_rep.add_argument("--format", choices=["md", "json", "html"], default="md")
+    p_rep.add_argument("--out", type=Path, default=None, help="Optional output file path")
+    p_rep.add_argument("--trajectory", type=Path, default=None, help="Optional evolution trajectory.jsonl")
+    p_rep.add_argument("--rocprof", type=Path, default=None, help="Optional rocprofv3 CSV or directory")
+    p_rep.add_argument("--title", default="OpenKDA Multi-Backend Verification Dashboard")
     p_rep.set_defaults(func=_cmd_report)
 
     return parser

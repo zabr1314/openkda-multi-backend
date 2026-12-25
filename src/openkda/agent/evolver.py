@@ -16,6 +16,7 @@ from ..backends.base import DeviceInfo, LanguageProfile
 from ..judge.isolated_judge import JudgeReport
 from ..judge.static_gate import StaticPolicy
 from ..judge.subprocess_judge import run_subprocess_judge
+from ..profilers.rocprof import format_judge_shape_feedback
 from ..skills import build_skill_prompt_block
 from .llm_client import CandidateProposer, ProposalContext
 
@@ -190,6 +191,7 @@ class EvolutionaryKernelAgent:
         best_speedup = seed_report.geomean_vs_baseline if seed_report.all_passed else 0.0
         best_sha = seed_report.candidate_sha256 if seed_report.all_passed else ""
         seed_speedup = best_speedup
+        latest_shape_feedback = format_judge_shape_feedback(seed_report)
 
         if seed_report.all_passed:
             valid_count += 1
@@ -222,6 +224,9 @@ class EvolutionaryKernelAgent:
             if patience is not None and no_improve_streak >= patience:
                 break
 
+            combined_feedback_parts = [
+                part for part in (self.profiler_feedback.strip(), latest_shape_feedback.strip()) if part
+            ]
             ctx = ProposalContext(
                 generation=gen,
                 op_name=op_name,
@@ -233,7 +238,7 @@ class EvolutionaryKernelAgent:
                 policy=self.policy,
                 entrypoint=self.entrypoint,
                 skill_block=self.skill_block,
-                profiler_feedback=self.profiler_feedback,
+                profiler_feedback="\n\n".join(combined_feedback_parts),
                 recent_history=tuple(history_lines[-6:]),
             )
             try:
@@ -261,6 +266,8 @@ class EvolutionaryKernelAgent:
             cand_path.write_text(proposal.code, encoding="utf-8")
 
             report = self._judge(spec_path, cand_path, judge_ledger)
+            if report.results:
+                latest_shape_feedback = format_judge_shape_feedback(report)
             promoted = False
             if report.all_passed:
                 valid_count += 1
