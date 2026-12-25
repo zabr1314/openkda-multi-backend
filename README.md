@@ -1,5 +1,6 @@
 # OpenKDA: Open Multi-Backend Kernel Design Agent
 
+> **Language**: **English** | [简体中文 (README_zh.md)](README_zh.md)  
 > **ModelScope AI Hackathon Tour 2027 · Track 1.1 (`面向 AMD 的开源多后端 Kernel Design Agent (OpenKDA)`)**  
 > Extending [`NVlabs/kda`](https://github.com/NVlabs/kda) from NVIDIA-only CUDA (`nvidia-smi` / `pynvml` / `nvcc` / `ncu`) into a zero-`pynvml`, 4-architecture **Autonomous Multi-Backend Kernel Design Agent** with Stage 0 AST anti-cheat gating, child-subprocess isolated verification, hardware-skill injection, and paired ABBA cold-cache benchmarking.
 
