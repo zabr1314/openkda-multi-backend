@@ -55,7 +55,7 @@ AMD_ARCH_SPECS: dict[str, _AmdArchSpec] = {
     ),
     "gfx942": _AmdArchSpec(
         arch="gfx942",
-        family="CDNA3 (Instinct MI300X)",
+        family="CDNA3 (Instinct MI300X / MI308X)",
         shared_memory_bytes=65536,
         l2_cache_bytes=256 * 1024 * 1024,  # 256 MB MALL
         unified_memory=False,
@@ -282,7 +282,11 @@ class AMDROCmBackend:
                     DeviceInfo(
                         vendor="amd_rocm",
                         index=d.index,
-                        name=td.name if d.name == "AMD Radeon/Instinct GPU" else d.name,
+                        name=(
+                            (td.name.strip() or f"AMD {spec.family}")
+                            if d.name == "AMD Radeon/Instinct GPU"
+                            else d.name
+                        ),
                         arch=td.arch if d.arch == "gfx_unknown" else d.arch,
                         uuid=d.uuid,
                         total_memory_mb=d.total_memory_mb or td.total_memory_mb,
@@ -317,7 +321,7 @@ class AMDROCmBackend:
                 DeviceInfo(
                     vendor="amd_rocm",
                     index=idx,
-                    name=props.name,
+                    name=props.name.strip() or f"AMD {spec.family}",
                     arch=spec.arch,
                     uuid=f"hip:{idx}",
                     total_memory_mb=int(props.total_memory // (1024 * 1024)),

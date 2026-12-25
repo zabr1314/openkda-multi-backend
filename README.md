@@ -5,9 +5,9 @@
 
 ## Supported Hardware Backends (Zero `pynvml` Dependency)
 - **AMD ROCm (`AMDROCmBackend`)**:
+  - **AMD Instinct MI300X / MI308X (`gfx942`, CDNA 3, 192 GiB HBM3, 256 MB MALL)** — `512 MB` cold-MALL flush, Wave64 (`num_warps <= 16`), 8-XCD grid locality — **hardware-in-the-loop validated live on ROCm 7.2.3!**
   - **AMD Strix Halo (`gfx1151`, RDNA 3.5, Unified LPDDR5X)** — unified-memory-safe `48 MB` flush cap, `amd-smi` / `rocm-smi` / `rocprofv3`, `triton_rocm` / `hip` / `tilelang_amd`
   - **AMD Radeon AI PRO R9700 (`gfx1201`, RDNA 4, 64 MB Infinity Cache)** — `128 MB` cold-cache flush, Wave32/WMMA scheduling
-  - **AMD Instinct MI300X (`gfx942`, CDNA 3, 192 GB HBM3, 256 MB MALL)** — `512 MB` cold-MALL flush, Wave64 (`num_warps <= 16`), 8-XCD grid locality
 - **MetaX MACA (`MetaXMACABackend`)** — 曦云 C550 (`maca_80`, 64 GB HBM, 104 APs, 64 KB SRAM/AP, Wave64, `mx-smi` / `mcpti`) — **already hardware-in-the-loop validated end-to-end!**
 - **Huawei Ascend NPU (`AscendNPUBackend`)** — Ascend 910B / 910C / 950 (`npu-smi`, `msprof`, 192 KB UB, `triton_ascend` / `tilelang_ascend`)
 - **NVIDIA CUDA (`NVIDIACUDABackend`)** — Hopper / Blackwell / Ampere via pure CLI `nvidia-smi` + `ncu` (zero `pynvml` requirement)
@@ -38,9 +38,19 @@
 
 ---
 
-## Real-Silicon Hardware-in-the-Loop Evidence (MetaX C550 64 GB)
+## Real-Silicon Hardware-in-the-Loop Evidence (AMD CDNA3 `gfx942` + MetaX C550 + NVIDIA A10)
 
-Before AMD Strix Halo / R9700 event hardware is provisioned, `OpenKDA`'s hardware-agnostic backend layer and anti-cheat cold-L2 ABBA judge have already been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`), producing three open upstream PRs with tamper-evident ledger proof in [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl):
+### 1. Live AMD ROCm 7.2 CDNA3 (`gfx942`, 192 GiB HBM3, 80 CUs, `0x74b6` / `M3080202`)
+Validated end-to-end on real AMD `gfx942` silicon (`torch 2.12.0`, `HIP 7.2.53211`, `Triton 3.7.1`, `rocprofv3 1.1.0`, `512 MB` cold-MALL flush, `pytest 28/28 passed` in `28.52s`, live roofline `85.6 TFLOPS` FP16 / `77.6 TFLOPS` BF16 / `1902.4 GB/s` 1 GB HBM copy), with tamper-evident child-subprocess ledger proof in [`evidence/amd_mi300x_ledger.jsonl`](evidence/amd_mi300x_ledger.jsonl):
+
+| Workload / Verification | Hardware & Stack | Cold-MALL ABBA / Live Result | Notes |
+| :--- | :--- | :---: | :--- |
+| `kda_l2norm_fwd` (`bf16`, 5 shapes, `T=128..65536`) | AMD `gfx942` (192 GiB, `512 MB` flush) | **1.09x** geomean vs real upstream `fla` (**1.25x** at `T=65536`) / **7.07x** vs FP32 ref | `subprocess` isolation, `static_gate=True`, seeds `[0, 1337, 2027]`, `max_rel_l2 <= 2.19e-5` |
+| Upstream `fla` `chunk_kda` (`4×2048×16×128 bf16`) | AMD `gfx942` (ROCm 7.2.3, Triton 3.7.1) | **PASS** (`fwd`: `1862.9 us`; `bwd`: **PASS**) | Real upstream Kimi Delta Attention fwd+bwd on `gfx942` |
+| Upstream `fla` `chunk_gated_delta_rule` (`4×2048×16×128 bf16`) | AMD `gfx942` (ROCm 7.2.3, Triton 3.7.1) | **PASS** (`fwd`: `1566.9 us`) | Verified alongside `AMDROCmBackend` (`rocprofv3` ready) |
+
+### 2. Live MetaX C550 64 GB (`maca_80`) & NVIDIA A10 24 GB (`sm_86`)
+`OpenKDA`'s hardware-agnostic backend layer and anti-cheat cold-L2 ABBA judge have also been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`, [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl)) and **NVIDIA A10 24 GB** (`CUDA 12.8`, `pytest 28/28 passed`), producing open upstream PRs:
 
 | Operator / Scope | Upstream PR | Shapes / Tests Passed | Cold-L2 ABBA Ledger (vs Generic / vs Ref) | Official Warm-Cache Suite vs Torch Ref |
 | :--- | :--- | :---: | :---: | :---: |
@@ -89,7 +99,8 @@ openkda-multi-backend/
 │   ├── run_metax_c550_judge.py # Live C550 OpenKDA judge driver
 │   └── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
 ├── evidence/
-│   └── metax_c550_ledger.jsonl # Tamper-evident real-silicon C550 verification ledger
+│   ├── amd_mi300x_ledger.jsonl # Tamper-evident real-silicon AMD gfx942 (192 GiB) ledger
+│   └── metax_c550_ledger.jsonl # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
 └── tests/                      # Full zero-dependency CPU test suite (runs live in GitHub Actions CI)
 ```
 

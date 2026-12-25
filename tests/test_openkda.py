@@ -276,3 +276,43 @@ def test_in_process_anti_cheat_judge_cpu_zero_torch(tmp_path: Path):
     parsed = json.loads(ledger.read_text(encoding="utf-8").strip())
     assert parsed["op_name"] == "scale2"
     assert parsed["all_passed"] is True
+
+
+def test_amd_rocm_empty_torch_device_name_fallback(monkeypatch):
+    """ROCm 7.2 on AMD gfx942 (e.g., 0x74b6 / M3080202) can return empty props.name."""
+    from types import SimpleNamespace
+    from openkda.backends.amd_rocm import AMDROCmBackend
+    from openkda.backends.base import DeviceInfo
+
+    backend = AMDROCmBackend()
+    monkeypatch.setattr("shutil.which", lambda cmd: "/opt/rocm/bin/amd-smi" if cmd == "amd-smi" else None)
+    monkeypatch.setattr(
+        "subprocess.run",
+        lambda *a, **kw: SimpleNamespace(
+            returncode=0,
+            stdout='{"gpu_data":[{"gpu":0,"mem_usage":{"total_vram":{"value":196288},"used_vram":{"value":0}},"usage":{"gfx_activity":{"value":0}}}]}',
+        ),
+    )
+    monkeypatch.setattr(
+        backend,
+        "_query_via_torch",
+        lambda: [
+            DeviceInfo(
+                vendor="amd_rocm",
+                index=0,
+                name="",
+                arch="gfx942",
+                uuid="hip:0",
+                total_memory_mb=196288,
+                compute_units=80,
+                wave_size=64,
+                sdk_version="7.2.53211",
+            )
+        ],
+    )
+    devs = backend.query_devices()
+    assert len(devs) == 1
+    assert devs[0].arch == "gfx942"
+    assert devs[0].compute_units == 80
+    assert "gfx942" in devs[0].name or "CDNA3" in devs[0].name
+
