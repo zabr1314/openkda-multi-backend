@@ -1,8 +1,8 @@
 # OpenKDA：面向 AMD 与多后端异构算力的开源算子设计智能体
 
 > **语言**：[English (README.md)](README.md) | **简体中文**  
-> **魔搭 AI 公开赛 2027（ModelScope AI Hackathon Tour 2027）· 赛道 1.1**：`面向 AMD 的开源多后端 Kernel Design Agent (OpenKDA)`  
-> **核心定位**：将上游 NVIDIA-only 的 [`NVlabs/kda`](https://github.com/NVlabs/kda)（强绑定 `pynvml` / `nvidia-smi` / `nvcc` / `ncu`）彻底解耦为 **零 `pynvml`、零第三方运行时依赖** 的四架构自主算子设计、防作弊隔离裁判、硬件计数器诊断与多芯实测框架。
+> **魔搭 AI 公开赛 2027 · 赛道 1.1 (`OpenKDA`)** & **Build on SGLang 黑客松 (`OpenKDA-SGLang`)**  
+> **核心定位**：将上游 NVIDIA-only 的 [`NVlabs/kda`](https://github.com/NVlabs/kda)（强绑定 `pynvml` / `nvidia-smi` / `nvcc` / `ncu`）彻底解耦为 **零 `pynvml`、零第三方运行时依赖** 的四架构自主算子设计、防作弊隔离裁判、硬件计数器诊断与 **SGLang/FLA 零侵入热插拔推理加速框架**。
 
 ---
 
@@ -48,7 +48,19 @@ flowchart TD
 | **实机 Roofline 与上游 `FLA` KDA/GDN 冒烟** | **PASS** | — | 实测 `85.6 TFLOPS FP16 / 77.6 TFLOPS BF16 / 1902.4 GB/s` HBM 拷贝；`chunk_kda` 前反向（`1862.9 us`）与 `chunk_gated_delta_rule`（`1566.9 us`）均 `PASS` |
 
 - **离线可交互评委看板**：已基于上述全部原始账本与 `rocprofv3` 计数器预生成 [`evidence/openkda_dashboard.html`](evidence/openkda_dashboard.html)（24 KB，零外链 CDN，双击浏览器即可查看）。
-- **同卡验证的真实上游开源 PR**：[`ROCm/aiter#10264`](https://github.com/ROCm/aiter/pull/10264)（MLA `-inf` NaN：`3 failed -> 9 passed`）、[`ROCm/aiter#10266`](https://github.com/ROCm/aiter/pull/10266)（FlashKDA 慢衰减：`9.58e-3 / 4.16e-2 fail -> 89 passed`，提前拦截 `gfx942` 64 KiB LDS 溢出）、[`triton-lang/triton#13418`](https://github.com/triton-lang/triton/pull/13418)（AMD `HIPLauncher` 多 CTA scratch 分配）、[`vllm-project/vllm#77685`](https://github.com/vllm-project/vllm/pull/77685) / [`#77686`](https://github.com/vllm-project/vllm/pull/77686)（TurboQuant SoA 与超 $2^{31}$ `int64`）。
+- **同卡验证与上游生态反哺（11 枚高含金量活跃上游 PR）**：
+  - **AMD `gfx942` ROCm 7.2 实卡验证**：[`ROCm/aiter#10264`](https://github.com/ROCm/aiter/pull/10264)（MLA `-inf` NaN：`3 failed -> 9 passed`）、[`ROCm/aiter#10266`](https://github.com/ROCm/aiter/pull/10266)（FlashKDA 慢衰减：`9.58e-3 / 4.16e-2 fail -> 89 passed`，提前拦截 `gfx942` 64 KiB LDS 溢出）、[`triton-lang/triton#13418`](https://github.com/triton-lang/triton/pull/13418)（AMD `HIPLauncher` 多 CTA scratch 分配）、[`vllm-project/vllm#77685`](https://github.com/vllm-project/vllm/pull/77685) / [`#77686`](https://github.com/vllm-project/vllm/pull/77686)（TurboQuant SoA 与超 $2^{31}$ `int64`）。
+  - **国产大模型推理 PD 分离 KV Cache 底座（`vLLM-Ascend` 实测缺陷）**：[`kvcache-ai/Mooncake#6909`](https://github.com/kvcache-ai/Mooncake/pull/6909)（`Fixes #6844`，稀疏 `device_extra_refs` 修复重复 Hash 逐出误删 4,352 tokens 前缀，ASan+UBSan `58/58` 全绿、官方前置 CI 4/4 全绿）。
+
+---
+
+## SGLang / FLA 零侵入热插拔加速与公平端到端基准
+
+为把 OpenKDA 演进出的 AMD Wave64 Triton 算子直接落地到 **SGLang** 与 **FLA（`KimiDeltaAttention`）** 真实推理链路，同时不侵入上游引擎源码、不破坏 SGLang 多进程 `fork` 模型：
+
+- **零侵入懒加载 `sys.meta_path` 注入（[`src/openkda/integrations/sglang_kda_patch.py`](src/openkda/integrations/sglang_kda_patch.py)）**：`write_sglang_sitecustomize()` 生成纯标准库 `sitecustomize.py`，仅在进程真正导入 `sglang.kernels.ops.attention.fla.*`、`sglang.srt.layers.attention.fla.*`、`fla.modules.norm.*` 或 `fla.ops.kda.*` 时才注入 OpenKDA Wave64 Triton 核（**启动时不提前 `import torch`**，兼容 `fork` 多进程与 PEP 660 editable 安装；精准区分 SGLang 单张量 `y` 与 FLA 二元组 `(y, rstd)` 返回契约，并在不满足形状/梯度守卫时安全回退原实现）。
+- **单脚本公平端到端 KDA 基准（[`examples/bench_sglang_kda_e2e.py`](examples/bench_sglang_kda_e2e.py)）**：同脚本开关对比真实上游 FLA `KimiDeltaAttention`（Eager vs `torch.compile(default)` 等量 warmup/iters + 等价校验 vs OpenKDA Triton 注入），支持挂载真实 `sglang.bench_one_batch_server` ABBA 开关，输出严格 RFC 8259 JSON。
+- **`ROCm/aiter#10266` 三方精度与核级延迟验证器（[`examples/verify_aiter_10266_adiag.py`](examples/verify_aiter_10266_adiag.py)）**：系统对比 `raw_bf16` vs PR `#10266`（`a_minus_i`）vs 候选方案 `fp32_a_diag`（每段每头仅 512 B，占 `A_seg` 0.78%），在 5 组边界体制（含 `#10083` 慢衰减及 Copilot `#discussion_r5053226182` 强衰减 `A=2^-10` & `h0=1003.0`）实现 **9/9 CPU 数学断言全通过**，并内置 MI308X Wave 2 一键实卡接棒脚本 [`scripts/mi308x_wave2_baton2.sh`](scripts/mi308x_wave2_baton2.sh)。
 
 ### 2. 真实物理沐曦 C550（64 GB, `maca_80`）与 NVIDIA A10（24 GB）
 在物理独占 64 GB 沐曦 C550（Wave64、64 KiB SRAM/AP，与 AMD CDNA3 共享 Wave64 + 64 KiB LDS 物理约束，账本：[`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl)）与 NVIDIA A10 上同样完成全链路验证，并向上游提交 5 支真卡实测 PR：
@@ -69,13 +81,16 @@ git clone https://github.com/zabr1314/openkda-multi-backend.git
 cd openkda-multi-backend
 pip install -e ".[dev]"
 
-# 1. 运行全量 39 项测试（4 厂商后端、AST 反作弊、子进程隔离、loopback LLM 演进、rocprofv3 解析、HTML 安全渲染）
+# 1. 运行全量 43 项零 GPU 单测（4 厂商后端、AST 反作弊、子进程隔离、loopback LLM 演进、rocprofv3 解析、SGLang 懒加载集成、HTML 安全渲染）
 pytest -v
 
-# 2. 解析真实 AMD MI308X 的 rocprofv3 硬件计数器并输出瓶颈诊断与调优指令
+# 2. 零 GPU 验证 ROCm/aiter#10266 5 组边界体制三方精度断言（9/9 PASS）
+python3 examples/verify_aiter_10266_adiag.py --cpu-dry-run --out-json /tmp/aiter_10266_cpu.json
+
+# 3. 解析真实 AMD MI308X 的 rocprofv3 硬件计数器并输出瓶颈诊断与调优指令
 openkda profile --input evidence/amd_gfx942_rocprof_summary.json --backend cpu
 
-# 3. 一键渲染多架构离线可交互 HTML 评委看板（合并 AMD MI308X + 沐曦 C550 + rocprofv3）
+# 4. 一键渲染多架构离线可交互 HTML 评委看板（合并 AMD MI308X + 沐曦 C550 + rocprofv3）
 openkda report \
   --ledger evidence/amd_gfx942_suite_ledger.jsonl \
   --ledger evidence/metax_c550_ledger.jsonl \
@@ -83,10 +98,11 @@ openkda report \
   --format html \
   --out evidence/openkda_dashboard.html
 
-# 4. 在 AMD ROCm 机器（MI300X / MI308X / Strix Halo / R9700）上实跑 KDA 三算子套件 + 真机 rocprofv3
+# 5. 在 AMD ROCm 机器（MI300X / MI308X / Strix Halo / R9700 / W7900D）上实跑 KDA 三算子套件或 Wave 2 端到端基准
 PYTHONPATH=src python3 examples/run_amd_mi300x_suite.py \
   --fla-repo /path/to/flash-linear-attention \
   --out-dir evidence/amd_suite
+bash scripts/mi308x_wave2_baton2.sh
 ```
 
 ---
@@ -95,9 +111,9 @@ PYTHONPATH=src python3 examples/run_amd_mi300x_suite.py \
 
 - [x] 彻底移除 `pynvml`，构建 AMD ROCm / MetaX MACA / Ascend NPU / NVIDIA CUDA 四厂商后端协议
 - [x] 构建红队对抗加固的 Stage 0 AST 门禁 + 子进程隔离裁判 + 配对 ABBA 10% 漂移钳位 + `flock` SHA-256 账本
-- [x] 构建 `rocprofv3` 硬件计数器瓶颈诊断器、SGLang/KDA 三算子真实上游套件与离线 HTML 看板（39/39 CI 全绿）
+- [x] 构建 `rocprofv3` 硬件计数器瓶颈诊断器、SGLang/KDA 三算子真实上游套件、零侵入懒加载 SGLang/FLA 热插拔与离线 HTML 看板（43/43 CI 全绿）
 - [x] 在真实 **AMD Instinct MI308X (`gfx942`)**、**沐曦 C550 (64 GB)** 与 **NVIDIA A10** 上完成多芯实卡闭环
-- [ ] 赛事官方配发 **AMD Strix Halo (`gfx1151`)** 与 **Radeon AI PRO R9700 (`gfx1201`)** 后，第一时间接入实跑端到端 SGLang 推理加速与 `rocprofv3` 多代自动演进
+- [ ] 待 MI308X Wave 2 实卡接棒及赛事官方配发 **AMD Strix Halo (`gfx1151`)**、**Radeon AI PRO R9700 (`gfx1201`)** / **W7900D** 后，回填实卡端到端 SGLang 推理数据与多代自动演进轨迹
 
 - **作者 / 联系**：Yulin Hong（`zabr1314`）· `yulin@yuyuanaigc.com`
 - **国内免梯镜像（GitCode）**：[gcw_jEmkCup3/openkda-multi-backend](https://gitcode.com/gcw_jEmkCup3/openkda-multi-backend)

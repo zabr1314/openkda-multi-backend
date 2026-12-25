@@ -1,8 +1,8 @@
 # OpenKDA: Open Multi-Backend Kernel Design Agent
 
 > **Language**: **English** | [简体中文 (README_zh.md)](README_zh.md)  
-> **ModelScope AI Hackathon Tour 2027 · Track 1.1 (`面向 AMD 的开源多后端 Kernel Design Agent (OpenKDA)`)**  
-> Extending [`NVlabs/kda`](https://github.com/NVlabs/kda) from NVIDIA-only CUDA (`nvidia-smi` / `pynvml` / `nvcc` / `ncu`) into a zero-`pynvml`, 4-architecture **Autonomous Multi-Backend Kernel Design Agent** with Stage 0 AST anti-cheat gating, child-subprocess isolated verification, hardware-skill injection, and paired ABBA cold-cache benchmarking.
+> **ModelScope AI Hackathon Tour 2027 · Track 1.1 (`OpenKDA`)** & **Build on SGLang Hackathon (`OpenKDA-SGLang`)**  
+> Extending [`NVlabs/kda`](https://github.com/NVlabs/kda) from NVIDIA-only CUDA (`nvidia-smi` / `pynvml` / `nvcc` / `ncu`) into a zero-`pynvml`, 4-architecture **Autonomous Multi-Backend Kernel Design Agent** with Stage 0 AST anti-cheat gating, child-subprocess isolated verification, hardware-skill injection, paired ABBA cold-cache benchmarking, and **zero-invasion lazy `sys.meta_path` SGLang/FLA runtime integration**.
 
 ## Supported Hardware Backends (Zero `pynvml` Dependency)
 - **AMD ROCm (`AMDROCmBackend`)**:
@@ -54,7 +54,19 @@ Validated end-to-end on real AMD `gfx942` silicon (`torch 2.12.0+git6bbd260`, `H
 | Upstream `fla` `chunk_kda` & `chunk_gated_delta_rule` (`4×2048×16×128 bf16`) | **PASS** | — | `chunk_kda` fwd (`1862.9 us`) + bwd **PASS**; `chunk_gated_delta_rule` fwd (`1566.9 us`) **PASS** |
 
 - **Offline Interactive Multi-Architecture Dashboard**: Pre-rendered from both verbatim ledgers + live `rocprofv3` counters at [`evidence/openkda_dashboard.html`](evidence/openkda_dashboard.html) (zero CDN deps).
-- **Real AMD `gfx942` Upstream PRs Verified on the Same Silicon**: [`ROCm/aiter#10264`](https://github.com/ROCm/aiter/pull/10264) (`MLA stage2 -inf NaN`: `3 failed -> 9 passed`), [`ROCm/aiter#10266`](https://github.com/ROCm/aiter/pull/10266) (`FlashKDA Triton slow decay`: `9.58e-3 / 4.16e-2 fail -> 89 passed`), [`triton-lang/triton#13418`](https://github.com/triton-lang/triton/pull/13418) (`HIPLauncher num_ctas` scratch), [`vllm-project/vllm#77685`](https://github.com/vllm-project/vllm/pull/77685) / [`#77686`](https://github.com/vllm-project/vllm/pull/77686).
+- **Real Upstream PRs Verified on Silicon / ASan**:
+  - AMD `gfx942` ROCm 7.2: [`ROCm/aiter#10264`](https://github.com/ROCm/aiter/pull/10264) (`MLA stage2 -inf NaN`: `3 failed -> 9 passed`), [`ROCm/aiter#10266`](https://github.com/ROCm/aiter/pull/10266) (`FlashKDA Triton slow decay`: `9.58e-3 / 4.16e-2 fail -> 89 passed`), [`triton-lang/triton#13418`](https://github.com/triton-lang/triton/pull/13418) (`HIPLauncher num_ctas` scratch), [`vllm-project/vllm#77685`](https://github.com/vllm-project/vllm/pull/77685) / [`#77686`](https://github.com/vllm-project/vllm/pull/77686).
+  - KV Cache / PD Disaggregation (`vLLM-Ascend` Conductor): [`kvcache-ai/Mooncake#6909`](https://github.com/kvcache-ai/Mooncake/pull/6909) (`Fixes #6844`, sparse `device_extra_refs` fixing false 4,352-token prefix miss; ASan+UBSan `58/58` PASS, CI 4/4 green).
+
+---
+
+## SGLang / FLA Zero-Invasion Runtime Integration & Fair E2E Benchmarking
+
+To deploy evolved AMD Wave64 Triton kernels directly into **SGLang** and **FLA (`KimiDeltaAttention`)** without modifying upstream inference-engine source code or breaking forked worker processes:
+
+- **Lazy `sys.meta_path` Hook (`src/openkda/integrations/sglang_kda_patch.py`)**: `write_sglang_sitecustomize()` generates a pure-stdlib `sitecustomize.py` that intercepts target module loads (`sglang.kernels.ops.attention.fla.*`, `sglang.srt.layers.attention.fla.*`, `fla.modules.norm.*`, `fla.ops.kda.*`) lazily — **never importing `torch` at Python startup** (fork-safe for SGLang worker pools, PEP 660 editable-install compatible). Automatically respects SGLang (`y`) vs FLA (`(y, rstd)`) return contracts and routes ineligible shapes/autograd tensors back to the upstream kernel.
+- **Fair Single-Script E2E Benchmark (`examples/bench_sglang_kda_e2e.py`)**: Benchmarks real upstream FLA `KimiDeltaAttention` (Eager vs `torch.compile(mode="default")` with equal warmup/iters & parity check vs OpenKDA Wave64 Triton patched) plus optional live `sglang.bench_one_batch_server` A/B toggle, emitting strict RFC 8259 JSON (`allow_nan=False`).
+- **`ROCm/aiter#10266` 3-Way Precision & Latency Verifier (`examples/verify_aiter_10266_adiag.py`)**: Compares `raw_bf16` vs PR `#10266` (`a_minus_i`) vs candidate `fp32_a_diag` (`512 B/seg/head`, `0.78%` of `A_seg`) across 5 mathematical regimes (including `#10083` slow decay and Copilot `#discussion_r5053226182` strong decay `A=2^-10` & `h0=1003.0`, **9/9 CPU dry-run assertions PASS**; kernel-only paired ABBA GPU timing ready for MI308X Wave 2 via `scripts/mi308x_wave2_baton2.sh`).
 
 ### 2. Live MetaX C550 64 GB (`maca_80`) & NVIDIA A10 24 GB (`sm_86`)
 `OpenKDA`'s hardware-agnostic backend layer and anti-cheat cold-L2 ABBA judge have also been validated live on full physical **MetaX C550 64 GB** (`sGPU-M: Disabled`, Driver `3.100.1`, MACA `3.9.0.31`, PyTorch `2.10.0+metax3.9.0.8`, Triton `3.6.0`, [`evidence/metax_c550_ledger.jsonl`](evidence/metax_c550_ledger.jsonl)) and **NVIDIA A10 24 GB** (`CUDA 12.8`, `pytest 28/28 passed`), producing open upstream PRs:
@@ -91,6 +103,8 @@ openkda-multi-backend/
 │   ├── agent/
 │   │   ├── llm_client.py       # Zero-dep stdlib OpenAI-compatible HTTP proposer + ScriptedProposer
 │   │   └── evolver.py          # Autonomous multi-generation evolutionary kernel search agent
+│   ├── integrations/
+│   │   └── sglang_kda_patch.py # Fork-safe lazy sys.meta_path SGLang/FLA Triton patch & Wave64 kernels
 │   ├── profilers/
 │   │   └── rocprof.py          # AMD rocprofv3 CSV/PMC counter parser & bottleneck advisor
 │   ├── reporting.py            # Markdown & zero-dep offline HTML dashboard generator
@@ -111,16 +125,20 @@ openkda-multi-backend/
 │   │   ├── fused_kda_gate_seed.py       # Pure-Triton KDA gate kernel
 │   │   ├── fused_rmsnorm_gated_spec.py  # Real-upstream SGLang/KDA Fused RMSNorm * SiLU
 │   │   └── fused_rmsnorm_gated_seed.py  # Pure-Triton single-pass RMSNorm+SiLU kernel
-│   ├── run_metax_c550_judge.py # Live C550 OpenKDA judge driver
-│   ├── run_amd_mi300x_judge.py # Live AMD ROCm subprocess judge & optional evolutionary search driver
-│   └── run_amd_mi300x_suite.py # 3-operator SGLang/KDA AMD ROCm suite + rocprofv3 + HTML dashboard
+│   ├── bench_sglang_kda_e2e.py   # Fair E2E FLA (eager vs torch.compile vs OpenKDA) + SGLang server A/B
+│   ├── verify_aiter_10266_adiag.py # ROCm/aiter#10266 3-way precision (5 regimes) + ABBA kernel verifier
+│   ├── run_metax_c550_judge.py   # Live C550 OpenKDA judge driver
+│   ├── run_amd_mi300x_judge.py   # Live AMD ROCm subprocess judge & optional evolutionary search driver
+│   └── run_amd_mi300x_suite.py   # 3-operator SGLang/KDA AMD ROCm suite + rocprofv3 + HTML dashboard
+├── scripts/
+│   └── mi308x_wave2_baton2.sh    # One-click MI308X Wave 2 E2E + aiter#10266 verification runner
 ├── evidence/
 │   ├── amd_gfx942_suite_ledger.jsonl   # Verbatim 3-op SGLang/KDA AMD MI308X (gfx942) ledger vs real FLA
 │   ├── amd_gfx942_rocprof_summary.json # Verbatim live rocprofv3 PMC (FETCH_SIZE -> 1179.9 GB/s) diagnosis
 │   ├── amd_mi300x_ledger.jsonl         # Initial AMD gfx942 (192 GiB) kda_l2norm_fwd ledger
 │   ├── metax_c550_ledger.jsonl         # Tamper-evident real-silicon MetaX C550 (64 GB) ledger
 │   └── openkda_dashboard.html          # Pre-rendered offline multi-architecture HTML dashboard
-└── tests/                      # Full zero-dependency CPU test suite (runs live in GitHub Actions CI)
+└── tests/                      # 43 zero-dependency CPU unit & integration tests (GitHub Actions CI 3/3 green)
 ```
 
 ## Quickstart
@@ -177,19 +195,26 @@ PYTHONPATH=src python3 examples/run_metax_c550_judge.py \
 PYTHONPATH=src python3 examples/run_amd_mi300x_suite.py \
   --fla-repo /path/to/flash-linear-attention \
   --out-dir evidence/amd_suite
+
+# One-click MI308X Wave 2 E2E FLA/SGLang benchmark + ROCm/aiter#10266 3-way verifier
+bash scripts/mi308x_wave2_baton2.sh
+
+# CPU dry-run of ROCm/aiter#10266 3-way precision proof (zero GPU required, 9/9 assertions)
+python3 examples/verify_aiter_10266_adiag.py --cpu-dry-run --out-json /tmp/aiter_10266_cpu.json
 ```
 
-## Roadmap (ModelScope AI Hackathon Tour 2027 · Track 1.1)
+## Roadmap (ModelScope AI Hackathon Tour 2027 · Track 1.1 & Build on SGLang)
 - [x] Decouple `NVlabs/kda` NVIDIA/CUDA primitives into 4-vendor `HardwareBackend` protocol (AMD ROCm, MetaX MACA, Ascend NPU, NVIDIA CUDA — zero `pynvml`)
 - [x] Build Stage 0 AST static gate + isolated child-subprocess anti-cheat judge (multi-seed, input mutation, alias, cached-storage reuse, `max_rel_l2`, SIGKILL timeout, 10% ABBA drift guard, `flock` SHA-256 JSONL)
-- [x] Build autonomous `EvolutionaryKernelAgent` + pure-stdlib OpenAI-compatible proposer + hardware `SKILL.md` injector + `rocprofv3` hardware counter bottleneck advisor + offline HTML dashboard (`openkda` CLI + GitHub Actions CI)
+- [x] Build autonomous `EvolutionaryKernelAgent` + pure-stdlib OpenAI-compatible proposer + hardware `SKILL.md` injector + `rocprofv3` hardware counter bottleneck advisor + offline HTML dashboard (`openkda` CLI + 43/43 GitHub Actions CI)
+- [x] Ship fork-safe lazy `sys.meta_path` SGLang/FLA runtime patch (`openkda.integrations.sglang_kda_patch`), fair `torch.compile` E2E KDA benchmark, and `ROCm/aiter#10266` 3-way precision/ABBA verifier
 - [x] End-to-end real-silicon validation on **AMD CDNA3 `gfx942` (192 GiB, ROCm 7.2.3)**, **MetaX C550 (64 GB)**, and **NVIDIA A10 (24 GB)**
-- [ ] Live Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) kernel optimization + `rocprofv3` profiling loop (pending event hardware provisioning)
+- [ ] Live MI308X Wave 2 E2E SGLang/FLA capture + Strix Halo (`gfx1151`) & Radeon AI PRO R9700 (`gfx1201`) / W7900D optimization loop (pending hardware provisioning)
 
 ## AI Systems Lab Ecosystem
 
 - **Domestic Mirror (GitCode, No-VPN)**: [gcw_jEmkCup3/openkda-multi-backend](https://gitcode.com/gcw_jEmkCup3/openkda-multi-backend)
-- **30-Second Verifiable Proof Ledger (`32` Compute PRs across `19` Flagship Repos & `5` Architectures: `1 MERGED`, `3 APPROVED`, `28 OPEN`)**: [github.com/zabr1314](https://github.com/zabr1314)
+- **Verifiable Upstream Proof Portfolio (Multi-Architecture PRs across `ROCm/aiter`, `vLLM`, `Triton`, `FLA`, `Mooncake`, `FlagGems`, `vLLM-metax`)**: [github.com/zabr1314](https://github.com/zabr1314)
 - **Parent Multi-Chip Flagship (`20/20` Anti-Cheat Gauntlet + `6` Hardware `SKILL.md`)**: [`KernelForge v0.8.0` (`ascend-kernel-forge`)](https://github.com/zabr1314/ascend-kernel-forge) ([GitCode Mirror](https://gitcode.com/gcw_jEmkCup3/ascend-kernel-forge))
 - **Sibling Projects**: [`ascend-pdl-rmsnorm-linear`](https://github.com/zabr1314/ascend-pdl-rmsnorm-linear) (Huawei Ascend 910B4 Dual-Stream PDL vs MIX) · [`DualPolarMuon`](https://github.com/zabr1314/DualPolarMuon) (Post-Muon LLM Pretraining, 128 A100 runs) · [`gpumode-ai-kernels`](https://github.com/zabr1314/gpumode-ai-kernels) (NVIDIA GPU MODE Peak 16/32 `#1`)
 
