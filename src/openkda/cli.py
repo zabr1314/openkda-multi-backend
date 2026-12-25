@@ -305,9 +305,9 @@ def _cmd_profile(args: argparse.Namespace) -> int:
             env[vis_env[0]] = vis_env[1]
         if dev.vendor != "cpu":
             with device_lock(dev.vendor, dev.index):
-                proc = subprocess.run(cmd, env=env, check=False)
+                proc = subprocess.run(cmd, env=env, timeout=180, check=False)
         else:
-            proc = subprocess.run(cmd, env=env, check=False)
+            proc = subprocess.run(cmd, env=env, timeout=180, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"rocprofv3 exited with status {proc.returncode}")
         target_path = out_dir

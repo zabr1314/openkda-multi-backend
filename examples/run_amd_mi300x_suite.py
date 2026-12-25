@@ -161,31 +161,42 @@ def main() -> int:
             env = dict(os.environ)
             if vis_env is not None:
                 env[vis_env[0]] = vis_env[1]
-            cmd = [
-                rocprof_bin,
-                "--kernel-trace",
-                "--stats",
-                "--output-format",
-                "csv",
-                "--pmc",
-                "FETCH_SIZE",
-                "WRITE_SIZE",
-                "TCC_HIT",
-                "TCC_MISS",
-                "VALUUtilization",
-                "MemUnitBusy",
-                "-d",
-                str(prof_dir),
-                "--",
-                sys.executable,
-                "-c",
-                probe_code,
-            ]
-            print(f"\n--- Running live rocprofv3 capture ({prof_dir}) ---")
-            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
-            if proc.returncode != 0:
-                # Fallback without --pmc if counter group unsupported on kernel/driver version
-                cmd_basic = [
+            # On ROCm 7.2 gfx942, requesting >2 incompatible PMC blocks in a single pass
+            # can trigger rocprofv3 error code 38 and hang inside its signal handler.
+            # Try compact 2-counter HBM bandwidth group with strict timeout, then fall back cleanly.
+            candidate_cmds = [
+                [
+                    rocprof_bin,
+                    "--kernel-trace",
+                    "--stats",
+                    "--output-format",
+                    "csv",
+                    "--pmc",
+                    "FETCH_SIZE",
+                    "WRITE_SIZE",
+                    "-d",
+                    str(prof_dir),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    probe_code,
+                ],
+                [
+                    rocprof_bin,
+                    "--kernel-trace",
+                    "--stats",
+                    "--output-format",
+                    "csv",
+                    "--pmc",
+                    "FETCH_SIZE",
+                    "-d",
+                    str(prof_dir),
+                    "--",
+                    sys.executable,
+                    "-c",
+                    probe_code,
+                ],
+                [
                     rocprof_bin,
                     "--kernel-trace",
                     "--stats",
@@ -197,9 +208,24 @@ def main() -> int:
                     sys.executable,
                     "-c",
                     probe_code,
-                ]
-                proc = subprocess.run(cmd_basic, env=env, capture_output=True, text=True, check=False)
-            if proc.returncode == 0:
+                ],
+            ]
+            print(f"\n--- Running live rocprofv3 capture ({prof_dir}) ---")
+            proc = None
+            for attempt_cmd in candidate_cmds:
+                if prof_dir.exists():
+                    shutil.rmtree(prof_dir, ignore_errors=True)
+                prof_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    proc = subprocess.run(
+                        attempt_cmd, env=env, capture_output=True, text=True, timeout=60, check=False
+                    )
+                except subprocess.TimeoutExpired:
+                    proc = None
+                    continue
+                if proc.returncode == 0:
+                    break
+            if proc is not None and proc.returncode == 0:
                 rocprof_report = parse_rocprof_directory(prof_dir, device=dev)
                 print(format_profiler_feedback(rocprof_report))
                 (args.out_dir / "rocprof_summary.json").write_text(
@@ -207,7 +233,12 @@ def main() -> int:
                     encoding="utf-8",
                 )
             else:
-                print(f"rocprofv3 exited {proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}")
+                detail = (
+                    (proc.stderr or proc.stdout)[-300:]
+                    if proc is not None
+                    else "rocprofv3 timed out after 60s"
+                )
+                print(f"rocprofv3 failed: {detail}")
 
     entries = load_jsonl(ledger_path)
     print("\n=== AMD SUITE MARKDOWN LEADERBOARD ===")
